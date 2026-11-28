@@ -293,6 +293,9 @@ public class NewBank {
 		if (account == null) {
 			return "FAIL: Account " + parts[1] + " not found";
 		}
+		if (account.getStatus() != Account.Status.ACTIVE) {
+			return "FAIL: Account must be Active";
+		}
 		if (!canSave) {
 			return "FAIL: Customer data could not be loaded, so changes cannot be saved right now";
 		}

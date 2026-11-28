@@ -124,7 +124,7 @@ java -jar target/newbank-client.jar
 | `AccountActivityTest` | Activity is listed per account, never mixes customers, survives a restart, and a failed account creation changes nothing. |
 | `AccountNumberTest` | Old files get stable account numbers and ACTIVE status, new accounts get unique numbers, damaged account data is rejected. |
 | `AccountDisplayAndNumberingTest` | Large balances print as plain decimals, old accounts never reuse a saved number, and the decimal constructor rounds to cents. |
-| `DepositTest` | Deposits increase balance and return the updated balance, record activity, reject invalid amounts and missing accounts, roll back on save failure, and serialize concurrent deposits. |
+| `DepositTest` | Deposits increase balance and return the updated balance, record activity, reject inactive/closed accounts, invalid amounts and missing accounts, roll back on save failure, and serialize concurrent deposits. |
 | `TransferTest` | Transfers update both balances and histories, invalid amounts and accounts change nothing, a failed save is fully rolled back, and concurrent transfers cannot overdraw. |
 
 `NewBank` has package-private constructors so tests can use a temporary file and a fixed `Clock`. The server itself uses `customers_database.txt` and the system clock.

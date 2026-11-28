@@ -107,6 +107,7 @@ account, insufficient funds, and a file-save error. The reply is FAIL: <reason>.
 DEPOSIT <AccountType> <Amount>
 e.g. DEPOSIT Savings 50.00
 Requires login. Deposits cash into the customer's specified account and increases its balance.
+The account must be ACTIVE.
 Amounts must be positive plain decimal values with one or two decimal places, at most
 999999999999.99. Scientific notation and explicit plus signs are rejected.
 Returns SUCCESS: New balance is <balance> only after the updated balance and activity
@@ -118,5 +119,6 @@ Returns FAIL: <reason> on error, one of:
   FAIL: Amount must be a positive number with at most 2 decimal places
   FAIL: Amount must be between 0.01 and 999999999999.99
   FAIL: Account <AccountType> not found
+  FAIL: Account must be Active
   FAIL: Customer data could not be loaded, so changes cannot be saved right now
   FAIL: Your details could not be saved, please try again later

@@ -28,9 +28,11 @@ class DepositTest {
 		return dir.resolve("customers.txt");
 	}
 
-	private NewBank bank() throws Exception {
+	private NewBank bank(Account.Status savingsStatus) throws Exception {
 		Customer a = new Customer(1, "Alice", "pw");
-		a.addAccount(new Account("Savings", 100.3));
+		Account savings = new Account("Savings", 100.3);
+		savings.setStatus(savingsStatus);
+		a.addAccount(savings);
 		a.addAccount(new Account("Cheque", 0));
 		Customer b = new Customer(2, "Bob", "pw");
 		b.addAccount(new Account("Savings", 25.0));
@@ -39,6 +41,10 @@ class DepositTest {
 		map.put("bob", b);
 		new CustomerDatabase(file().toString()).save(map);
 		return new NewBank(file().toString(), clock);
+	}
+
+	private NewBank bank() throws Exception {
+		return bank(Account.Status.ACTIVE);
 	}
 
 	private String snapshot(NewBank bank) {
@@ -112,6 +118,18 @@ class DepositTest {
 		assertTrue(bank.processRequest(alice, command).startsWith("FAIL:"));
 		assertEquals(before, snapshot(bank));
 		assertEquals(disk, Files.readString(file()));
+	}
+
+	@Test
+	void inactiveOrClosedAccountIsRejected() throws Exception {
+		for (Account.Status status : new Account.Status[]{Account.Status.INACTIVE, Account.Status.CLOSED}) {
+			NewBank bank = bank(status);
+			String before = snapshot(bank);
+			String disk = Files.readString(file());
+			assertEquals("FAIL: Account must be Active", bank.processRequest(alice, "DEPOSIT Savings 10"));
+			assertEquals(before, snapshot(bank));
+			assertEquals(disk, Files.readString(file()));
+		}
 	}
 
 	@Test
