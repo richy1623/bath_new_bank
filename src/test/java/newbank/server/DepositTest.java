@@ -30,7 +30,7 @@ class DepositTest {
 
 	private NewBank bank(Account.Status savingsStatus) throws Exception {
 		Customer a = new Customer(1, "Alice", "pw");
-		Account savings = new Account("Savings", 100.3);
+		Account savings = new Account("Savings", savingsStatus == Account.Status.CLOSED ? 0.0 : 100.3);
 		savings.setStatus(savingsStatus);
 		a.addAccount(savings);
 		a.addAccount(new Account("Cheque", 0));
@@ -122,7 +122,8 @@ class DepositTest {
 
 	@Test
 	void inactiveOrClosedAccountIsRejected() throws Exception {
-		for (Account.Status status : new Account.Status[]{Account.Status.INACTIVE, Account.Status.CLOSED}) {
+		for (Account.Status status : new Account.Status[]{Account.Status.IN_REVIEW, Account.Status.INACTIVE,
+				Account.Status.CLOSED}) {
 			NewBank bank = bank(status);
 			String before = snapshot(bank);
 			String disk = Files.readString(file());

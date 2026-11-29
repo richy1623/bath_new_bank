@@ -236,8 +236,6 @@ When the server starts (when the first client connects, which is when `NewBank` 
 Other details:
 
 - **When it's written:** after every successful `REGISTER`, `NEWACCOUNT`, `TRANSFER` or `DEPOSIT`. The whole file is rewritten each time.
-- **Format:** one customer per line, `id,username,full name,password,AccountName:balance:number:status[#txs];...`.
-- **When it's written:** after every successful `REGISTER`, `NEWACCOUNT` or `TRANSFER`. The whole file is rewritten each time.
 - **Format:** one customer per line, `id,username,full name,password,AccountName:balance:number:status[#txs];...,role`.
   The role is `CUSTOMER` or `STAFF`. Lines saved before roles existed have no role and load as customers.
   Optional transactions after `#` use `date~amount~beneficiary`, separated by `|`.
