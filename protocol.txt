@@ -1,4 +1,4 @@
-This document details the protocol for interacting with the NewBank server.  
+This document details the protocol for interacting with the NewBank server.
 
 REGISTER
 Type REGISTER on its own at the "Enter Username" prompt, before logging in.
@@ -12,13 +12,12 @@ Returns SUCCESS, or FAIL: <reason>, one of:
   FAIL: Full name cannot be empty
   FAIL: Username cannot be empty or contain spaces
   FAIL: Password cannot be empty
-  FAIL: Full name, username and password cannot contain file separators (, ; # | ~ :)
   FAIL: Username <username> is already taken
   FAIL: Your details could not be saved, please try again later
   FAIL: Customer data could not be loaded, so new customers cannot be saved right now
 Typing the old one-line form (REGISTER followed by details) returns:
   FAIL: Type REGISTER on its own and you will be asked for each detail
-The new customer is saved to customers_database.txt, so it survives a server restart.
+The new customer is saved to customers.json (one JSON customer record per line), so it survives a server restart.
 SUCCESS is only sent once the save has worked.
 The server then asks "Enter Username" again so the new customer can log in.
 
@@ -28,7 +27,7 @@ The username must exist and the password must match the one given at REGISTER.
 Test customers (Bhagy, Christina, John) have no password: leave the password
 blank (just press Enter).
 Staff log in the same way. The default staff user is Staff, password staff123.
-There is no staff sign-up: staff users are seeded in customers_database.txt.
+There is no staff sign-up: staff users are seeded in customers.json.
 Returns:  Checking Details...
           Log In Successful. What do you want to do?
 or, for staff (role STAFF in the file):
@@ -49,7 +48,7 @@ SETSTATUS <AccountNumber> <Status>
 e.g. SETSTATUS 00000102 Active
 Staff only. Changes the status of any customer's account.
 Status is InReview, Active, Inactive or Closed (any capitalisation).
-The change is saved to customers_database.txt before SUCCESS is sent.
+The change is saved to customers.json before SUCCESS is sent.
 Returns SUCCESS, or FAIL: <reason>, one of:
   FAIL: Type SETSTATUS <AccountNumber> <Status>, for example SETSTATUS 00000102 Active
   FAIL: Status must be InReview, Active, Inactive or Closed
@@ -74,10 +73,10 @@ Staff only. Makes an InReview account Active, so the customer can use it.
 REJECT <AccountNumber>
 e.g. REJECT 00000101
 Staff only. Deletes an InReview account completely, from memory and from
-customers_database.txt. The customer keeps their login and other accounts, and
+customers.json. The customer keeps their login and other accounts, and
 can open that type again with NEWACCOUNT (the number may be given out again).
-Only empty accounts can be rejected: accounts saved before statuses existed
-load as InReview and may still hold money.
+Only empty accounts can be rejected; accounts saved without an explicit status
+default to Active when deserialized.
 
 APPROVE and REJECT save the change before SUCCESS is sent.
 They return SUCCESS, or FAIL: <reason>, one of:
@@ -111,7 +110,7 @@ Pending and the reply is one of:
   FAIL: Loan <LoanId> can't be paid into account <AccountNumber>, because it is <Status>. Make it Active or reject the loan
   FAIL: Loan <LoanId> can't be paid into account <AccountNumber>, because it no longer exists. Reject the loan instead
   FAIL: <Username> cannot open any more accounts, so the Loan account can't be created
-Both customers_database.txt and loans_database.txt are saved before SUCCESS is
+Both customers.json and loans_database.txt are saved before SUCCESS is
 sent; if either save fails, the approval, Loan account and payment are undone.
 
 REJECTLOAN <LoanId>
@@ -178,7 +177,7 @@ Returns FAIL: <reason> when the command or account is wrong, one of:
 If the customer has both open and closed accounts of that type, this shows the open one.
 
 MOVE <Amount> <From> <To>
-e.g. MOVE 100 Main Savings 
+e.g. MOVE 100 Main Savings
 Returns FAIL: MOVE is not implemented
 
 PAY <Person/Company> <Amount>
@@ -190,8 +189,8 @@ Lists only the logged-in customer's accounts on one line:
   <type> | <account number> | <status> | <balance>; ...
 e.g. Savings | 00000101 | Active | 1000.0
 Account numbers contain digits and must be copied including leading zeros.
-New accounts are InReview. Old account files receive stable numbers and load
-as InReview. Account numbers and statuses are saved with the balances.
+New accounts are InReview. Accounts saved without an explicit status default to
+Active when deserialized. Account numbers and statuses are saved with the balances.
 Account statuses:
   InReview  cannot send or receive money
   Active    can send and receive money
@@ -235,7 +234,7 @@ The account must be ACTIVE.
 Amounts must be positive plain decimal values with one or two decimal places, at most
 999999999999.99. Scientific notation and explicit plus signs are rejected.
 Returns SUCCESS: New balance is <balance> only after the updated balance and activity
-record (<amount> | <date> | Deposit) are saved to customers_database.txt.
+record (<amount> | <date> | Deposit) are saved to customers.json.
 If saving fails, both the balance and transaction history are restored.
 Returns FAIL: <reason> on error, one of:
   FAIL: No active customer session
@@ -256,7 +255,7 @@ Amounts must be positive plain decimal values with one or two decimal places, at
 999999999999.99. Scientific notation and explicit plus signs are rejected.
 The account must have at least the requested amount available (cannot go below 0).
 Returns SUCCESS: New balance is <balance> only after the updated balance and activity
-record (-<amount> | <date> | Withdrawal) are saved to customers_database.txt.
+record (-<amount> | <date> | Withdrawal) are saved to customers.json.
 If saving fails, both the balance and transaction history are restored.
 Returns FAIL: <reason> on error, one of:
   FAIL: No active customer session
@@ -315,7 +314,7 @@ loan's debt goes down with it. Both accounts record a transaction:
   source account:  -<amount> | <date> | <LoanAccountNumber>
   Loan account:    -<amount> | <date> | <SourceAccountNumber>, or Repayment for cash
 Paying off the last of it closes the Loan account and MYLOANS shows the loan as
-Repaid. Both customers_database.txt and loans_database.txt are saved before
+Repaid. Both customers.json and loans_database.txt are saved before
 SUCCESS is sent; if either save fails, the repayment is undone.
 Returns one of:
   SUCCESS: You now owe <amount> on loan <LoanId>
