@@ -10,19 +10,25 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
-import java.util.stream.Collectors;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import tools.jackson.core.json.JsonWriteFeature;
+import tools.jackson.databind.cfg.DateTimeFeature;
+import tools.jackson.databind.json.JsonMapper;
 
 import newbank.server.loans.models.LoanRequest;
 import newbank.server.loans.services.LoanService;
 
 class LoanAccountTest {
+
+	private static final JsonMapper MAPPER = JsonMapper.builder().disable(JsonWriteFeature.ESCAPE_NON_ASCII)
+			.configure(DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS, false).build();
 
 	@TempDir
 	Path dir;
@@ -33,7 +39,7 @@ class LoanAccountTest {
 	private final Clock clock = Clock.fixed(Instant.parse("2026-11-30T10:00:00Z"), ZoneOffset.UTC);
 
 	private Path customersFile() {
-		return dir.resolve("customers.txt");
+		return dir.resolve("customers.json");
 	}
 
 	private Path loansFile() {
@@ -44,12 +50,41 @@ class LoanAccountTest {
 		return new NewBank(customersFile().toString(), clock);
 	}
 
+	private Account account(String name, double balance, String number, Account.Status status) {
+		Account account = new Account(name, 0.0);
+		account.setBalance(BigDecimal.valueOf(balance));
+		if (number != null) {
+			account.setAccountNumber(number);
+		}
+		account.restoreStatus(status);
+		return account;
+	}
+
+	private Customer customer(int id, String username, String password, List<Account> accounts) {
+		Customer customer = new Customer(id, username, password, username);
+		for (Account account : accounts) {
+			customer.addLoadedAccount(account);
+		}
+		return customer;
+	}
+
+	private NewBank bankWithCustomers(Customer... customerList) throws IOException {
+		HashMap<String, Customer> customers = new HashMap<>();
+		for (Customer c : customerList) {
+			customers.put(c.getUsername(), c);
+		}
+		new CustomerDatabase(customersFile().toString()).save(customers);
+		return restart();
+	}
+
 	// Alice has an Active Savings (00000101) with 50 in it; she applies for loan 1
 	// (500 over 12 months into Savings). Bob has an Active Savings (00000201).
 	private NewBank bank() throws IOException {
-		Files.writeString(customersFile(),
-				"1,alice,Alice,pw,Savings:50.00:00000101:ACTIVE\n" + "2,bob,Bob,pw,Savings:0.00:00000201:ACTIVE\n");
-		NewBank bank = restart();
+		Customer aliceCustomer = customer(1, "alice", "pw",
+				List.of(account("Savings", 50.0, "00000101", Account.Status.ACTIVE)));
+		Customer bobCustomer = customer(2, "bob", "pw",
+				List.of(account("Savings", 0.0, "00000201", Account.Status.ACTIVE)));
+		NewBank bank = bankWithCustomers(aliceCustomer, bobCustomer);
 		assertEquals("SUCCESS: Loan application 1 is Pending", bank.processRequest(alice, "APPLYLOAN 500 12 Savings"));
 		return bank;
 	}
@@ -82,7 +117,8 @@ class LoanAccountTest {
 	@ParameterizedTest
 	@CsvSource({"500, 12, 525.0", "500, 6, 512.5", "100, 3, 101.25", "1000, 24, 1100.0", "333.33, 7, 343.05"})
 	void amountOwedIsTheAmountPlusFivePercentAYear(String amount, String months, String owed) throws IOException {
-		Files.writeString(customersFile(), "1,alice,Alice,pw,Savings:0.00:00000101:ACTIVE\n");
+		bankWithCustomers(
+				customer(1, "alice", "pw", List.of(account("Savings", 0.0, "00000101", Account.Status.ACTIVE))));
 		NewBank bank = restart();
 		bank.processRequest(alice, "APPLYLOAN " + amount + " " + months + " Savings");
 		bank.processRequest(staff, "APPROVELOAN 1");
@@ -141,7 +177,8 @@ class LoanAccountTest {
 	@Test
 	void payoutAccountThatNoLongerExistsStopsTheApproval() throws IOException {
 		// a loan saved for an account Alice doesn't have
-		Files.writeString(customersFile(), "1,alice,Alice,pw,Savings:50.00:00000101:ACTIVE\n");
+		bankWithCustomers(
+				customer(1, "alice", "pw", List.of(account("Savings", 50.0, "00000101", Account.Status.ACTIVE))));
 		Files.writeString(loansFile(), "1,alice,500.00,500.00,0.05,12,00000109,PENDING,\n");
 		NewBank bank = restart();
 		assertEquals("FAIL: Loan 1 can't be paid into account 00000109, because it no longer exists. "
@@ -200,7 +237,7 @@ class LoanAccountTest {
 	@Test
 	void failedLoansSaveUndoesTheApprovalInBothFiles() throws IOException {
 		NewBank bank = bank();
-		String customersBefore = Files.readString(customersFile());
+		HashMap<String, Customer> customersBefore = new CustomerDatabase(customersFile().toString()).load();
 		Files.delete(loansFile());
 		Files.createDirectory(loansFile()); // saving loans now fails on every OS
 		assertEquals("FAIL: Your details could not be saved, please try again later",
@@ -208,15 +245,16 @@ class LoanAccountTest {
 		assertEquals("Savings: 50.0", bank.processRequest(alice, "SHOWMYACCOUNTS"));
 		assertEquals("1 | 500.00 | 12 months | 00000101 | Pending", bank.processRequest(alice, "MYLOANS"));
 		// the customers file was saved with the Loan account, then saved again without
-		assertEquals(customersBefore.lines().sorted().collect(Collectors.toList()),
-				Files.readString(customersFile()).lines().sorted().collect(Collectors.toList()));
+		HashMap<String, Customer> customersAfter = new CustomerDatabase(customersFile().toString()).load();
+		assertEquals(MAPPER.writeValueAsString(customersBefore), MAPPER.writeValueAsString(customersAfter));
 	}
 
 	// ---- the loans file ----
 
 	@Test
 	void loansSavedBeforeLoanAccountsStillLoad() throws IOException {
-		Files.writeString(customersFile(), "1,alice,Alice,pw,Savings:50.00:00000101:ACTIVE\n");
+		bankWithCustomers(
+				customer(1, "alice", "pw", List.of(account("Savings", 50.0, "00000101", Account.Status.ACTIVE))));
 		Files.writeString(loansFile(), "1,alice,500.00,500.00,0.05,12,00000101,APPROVED\n"
 				+ "2,alice,300.00,300.00,0.05,6,00000101,PENDING\n");
 		NewBank bank = restart();
@@ -230,7 +268,8 @@ class LoanAccountTest {
 			"1,alice,500.00,525.00,0.05,12,00000101,APPROVED,LOAN1",
 			"1,alice,500.00,500.00,0.05,12,00000101,REJECTED,00000102"})
 	void loanAccountOnlyBelongsToAnApprovedLoan(String line) throws IOException {
-		Files.writeString(customersFile(), "1,alice,Alice,pw,Savings:50.00:00000101:ACTIVE\n");
+		bankWithCustomers(
+				customer(1, "alice", "pw", List.of(account("Savings", 50.0, "00000101", Account.Status.ACTIVE))));
 		Files.writeString(loansFile(), line + "\n");
 		assertEquals("FAIL: Loan data could not be loaded, so applications cannot be saved right now",
 				restart().processRequest(alice, "APPLYLOAN 100 3 Savings"));

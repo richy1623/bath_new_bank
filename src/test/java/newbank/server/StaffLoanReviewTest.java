@@ -7,6 +7,7 @@ import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
@@ -27,11 +28,38 @@ class StaffLoanReviewTest {
 	private final CustomerID staff = new CustomerID("Staff");
 
 	private Path customersFile() {
-		return dir.resolve("customers.txt");
+		return dir.resolve("customers.json");
 	}
 
 	private Path loansFile() {
 		return dir.resolve("loans_database.txt");
+	}
+
+	private Account account(String name, double balance, String number, Account.Status status) {
+		Account account = new Account(name, 0.0);
+		account.setBalance(BigDecimal.valueOf(balance));
+		if (number != null) {
+			account.setAccountNumber(number);
+		}
+		account.restoreStatus(status);
+		return account;
+	}
+
+	private Customer customer(int id, String username, String password, List<Account> accounts) {
+		Customer customer = new Customer(id, username, password, username);
+		for (Account account : accounts) {
+			customer.addLoadedAccount(account);
+		}
+		return customer;
+	}
+
+	private NewBank bankWithCustomers(Customer... customerList) throws IOException {
+		HashMap<String, Customer> customers = new HashMap<>();
+		for (Customer c : customerList) {
+			customers.put(c.getUsername(), c);
+		}
+		new CustomerDatabase(customersFile().toString()).save(customers);
+		return restart();
 	}
 
 	private NewBank restart() {
@@ -41,9 +69,11 @@ class StaffLoanReviewTest {
 	// Alice applied for loans 1 and 3 into Savings (00000101); Bob applied for
 	// loan 2 into Savings (00000201)
 	private NewBank bank() throws IOException {
-		Files.writeString(customersFile(),
-				"1,alice,Alice,pw,Savings:50.00:00000101:ACTIVE\n" + "2,bob,Bob,pw,Savings:0.00:00000201:ACTIVE\n");
-		NewBank bank = restart();
+		Customer aliceCustomer = customer(1, "alice", "pw",
+				List.of(account("Savings", 50.0, "00000101", Account.Status.ACTIVE)));
+		Customer bobCustomer = customer(2, "bob", "pw",
+				List.of(account("Savings", 0.0, "00000201", Account.Status.ACTIVE)));
+		NewBank bank = bankWithCustomers(aliceCustomer, bobCustomer);
 		bank.processRequest(alice, "APPLYLOAN 500 12 Savings");
 		bank.processRequest(bob, "APPLYLOAN 200 6 Savings");
 		bank.processRequest(alice, "APPLYLOAN 100 3 Savings");
@@ -70,7 +100,8 @@ class StaffLoanReviewTest {
 
 	@Test
 	void noLoansAtAll() throws IOException {
-		Files.writeString(customersFile(), "1,alice,Alice,pw,Savings:50.00:00000101:ACTIVE\n");
+		bankWithCustomers(
+				customer(1, "alice", "pw", List.of(account("Savings", 50.0, "00000101", Account.Status.ACTIVE))));
 		assertEquals("No pending loans", restart().processRequest(staff, "PENDINGLOANS"));
 	}
 

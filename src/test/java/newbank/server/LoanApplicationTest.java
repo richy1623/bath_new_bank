@@ -7,6 +7,7 @@ import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
@@ -26,20 +27,49 @@ class LoanApplicationTest {
 	private final CustomerID staff = new CustomerID("Staff");
 
 	private Path customersFile() {
-		return dir.resolve("customers.txt");
+		return dir.resolve("customers.json");
 	}
 
 	private Path loansFile() {
 		return dir.resolve("loans_database.txt");
 	}
 
+	private Account account(String name, double balance, String number, Account.Status status) {
+		Account account = new Account(name, 0.0);
+		account.setBalance(BigDecimal.valueOf(balance));
+		if (number != null) {
+			account.setAccountNumber(number);
+		}
+		account.restoreStatus(status);
+		return account;
+	}
+
+	private Customer customer(int id, String username, String password, List<Account> accounts) {
+		Customer customer = new Customer(id, username, password, username);
+		for (Account account : accounts) {
+			customer.addLoadedAccount(account);
+		}
+		return customer;
+	}
+
+	private NewBank bankWithCustomers(Customer... customerList) throws IOException {
+		HashMap<String, Customer> customers = new HashMap<>();
+		for (Customer c : customerList) {
+			customers.put(c.getUsername(), c);
+		}
+		new CustomerDatabase(customersFile().toString()).save(customers);
+		return restart();
+	}
+
 	// Alice has an Active Savings (00000101) and an InReview Cheque (00000102);
 	// Bob has an Active Savings (00000201)
 	private NewBank bank() throws IOException {
-		Files.writeString(customersFile(),
-				"1,alice,Alice,pw,Savings:50.00:00000101:ACTIVE;Cheque:0.00:00000102:IN_REVIEW\n"
-						+ "2,bob,Bob,pw,Savings:0.00:00000201:ACTIVE\n");
-		return restart();
+		Customer aliceCustomer = customer(1, "alice", "pw",
+				List.of(account("Savings", 50.0, "00000101", Account.Status.ACTIVE),
+						account("Cheque", 0.0, "00000102", Account.Status.IN_REVIEW)));
+		Customer bobCustomer = customer(2, "bob", "pw",
+				List.of(account("Savings", 0.0, "00000201", Account.Status.ACTIVE)));
+		return bankWithCustomers(aliceCustomer, bobCustomer);
 	}
 
 	private NewBank restart() {

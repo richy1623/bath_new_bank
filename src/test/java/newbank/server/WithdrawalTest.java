@@ -29,12 +29,12 @@ class WithdrawalTest {
 	}
 
 	private NewBank bank(Account.Status savingsStatus) throws Exception {
-		Customer a = new Customer(1, "Alice", "pw");
+		Customer a = new Customer(1, "Alice", "pw", "alice");
 		Account savings = new Account("Savings", savingsStatus == Account.Status.CLOSED ? 0.0 : 100.3);
 		savings.setStatus(savingsStatus);
 		a.addAccount(savings);
 		a.addAccount(new Account("Cheque", 40.0));
-		Customer b = new Customer(2, "Bob", "pw");
+		Customer b = new Customer(2, "Bob", "pw", "bob");
 		b.addAccount(new Account("Savings", 25.0));
 		HashMap<String, Customer> map = new HashMap<>();
 		map.put("alice", a);

@@ -3,15 +3,24 @@ package newbank.server;
 import static org.junit.jupiter.api.Assertions.*;
 
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.HashMap;
+import java.util.List;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import tools.jackson.core.json.JsonWriteFeature;
+import tools.jackson.databind.cfg.DateTimeFeature;
+import tools.jackson.databind.json.JsonMapper;
 
 class ApproveAccountsTest {
+
+	private static final JsonMapper MAPPER = JsonMapper.builder().disable(JsonWriteFeature.ESCAPE_NON_ASCII)
+			.configure(DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS, false).build();
 
 	@TempDir
 	Path dir;
@@ -21,16 +30,47 @@ class ApproveAccountsTest {
 	private final CustomerID bob = new CustomerID("bob");
 
 	private Path file() {
-		return dir.resolve("customers.txt");
+		return dir.resolve("customers.json");
+	}
+
+	private Account account(String name, double balance, String number, Account.Status status) {
+		Account account = new Account(name, 0.0);
+		account.setBalance(BigDecimal.valueOf(balance));
+		if (number != null) {
+			account.setAccountNumber(number);
+		}
+		account.restoreStatus(status);
+		return account;
+	}
+
+	private Customer customer(int id, String username, String password, List<Account> accounts) {
+		Customer customer = new Customer(id, username, password, username);
+		for (Account account : accounts) {
+			customer.addLoadedAccount(account);
+		}
+		return customer;
+	}
+
+	private NewBank bankWithCustomers(Customer... customerList) throws IOException {
+		HashMap<String, Customer> customers = new HashMap<>();
+		for (Customer c : customerList) {
+			customers.put(c.getUsername(), c);
+		}
+		new CustomerDatabase(file().toString()).save(customers);
+		return new NewBank(file().toString());
 	}
 
 	// Alice has an InReview Savings (00000101) and an Active Cheque (00000102);
 	// Bob has an InReview Investment (00000201) and an Active Savings (00000202)
 	// with 100 in it
 	private NewBank bank() throws IOException {
-		Files.writeString(file(), "1,alice,Alice,pw,Savings:0.00:00000101:IN_REVIEW;Cheque:0.00:00000102:ACTIVE\n"
-				+ "2,bob,Bob,pw,Investment:0.00:00000201:IN_REVIEW;Savings:100.00:00000202:ACTIVE\n");
-		return new NewBank(file().toString());
+		Customer aliceCustomer = customer(1, "alice", "pw",
+				List.of(account("Savings", 0.0, "00000101", Account.Status.IN_REVIEW),
+						account("Cheque", 0.0, "00000102", Account.Status.ACTIVE)));
+		Customer bobCustomer = customer(2, "bob", "pw",
+				List.of(account("Investment", 0.0, "00000201", Account.Status.IN_REVIEW),
+						account("Savings", 100.0, "00000202", Account.Status.ACTIVE)));
+		return bankWithCustomers(aliceCustomer, bobCustomer);
 	}
 
 	private String details(NewBank bank, CustomerID who) {
@@ -109,7 +149,8 @@ class ApproveAccountsTest {
 
 	@Test
 	void rejectingACustomersOnlyAccountLeavesNoAccounts() throws IOException {
-		Files.writeString(file(), "1,carol,Carol,pw,Savings:0.00:00000101:IN_REVIEW\n");
+		bankWithCustomers(
+				customer(1, "carol", "pw", List.of(account("Savings", 0.0, "00000101", Account.Status.IN_REVIEW))));
 		NewBank bank = new NewBank(file().toString());
 		assertEquals("SUCCESS", bank.processRequest(staff, "REJECT 00000101"));
 		CustomerID carol = new CustomerID("carol");
@@ -118,15 +159,17 @@ class ApproveAccountsTest {
 	}
 
 	@Test
-	void olderAccountWithMoneyCannotBeRejected() throws IOException {
-		// saved before statuses existed, so it loads as InReview
-		Files.writeString(file(), "1,carol,Carol,pw,Savings:250.00\n");
+	void accountWithMoneyWithoutExplicitStatusDefaultsToActiveWhenSerialized() throws IOException {
+		Account defaultAccount = account("Savings", 250.0, "00000101", Account.Status.ACTIVE);
+		Customer carolCustomer = customer(1, "carol", "pw", List.of(defaultAccount));
+		String jsonLine = MAPPER.writeValueAsString(carolCustomer).replace(",\"status\":\"Active\"", "");
+		Files.writeString(file(), jsonLine + System.lineSeparator());
+
 		NewBank bank = new NewBank(file().toString());
-		assertEquals("FAIL: Account 00000101 still has money in it, so it cannot be rejected",
+		assertEquals("FAIL: Account 00000101 is Active. Only InReview accounts can be approved or rejected",
 				bank.processRequest(staff, "REJECT 00000101"));
-		assertEquals("Savings | 00000101 | InReview | 250.0",
+		assertEquals("Savings | 00000101 | Active | 250.0",
 				new NewBank(file().toString()).processRequest(new CustomerID("carol"), "SHOWACCOUNTDETAILS"));
-		assertEquals("SUCCESS", bank.processRequest(staff, "APPROVE 00000101"));
 	}
 
 	// ---- rules for APPROVE and REJECT ----
