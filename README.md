@@ -49,6 +49,7 @@ bath_new_bank/
 │       ├── LoanApplicationTest.java
 │       ├── AccountStatusTest.java
 │       ├── ApproveAccountsTest.java
+│       ├── StaffLoanReviewTest.java
 │       ├── StaffTest.java
 │       ├── TransferTest.java
 │       └── WithdrawalTest.java
@@ -139,6 +140,7 @@ java -jar target/newbank-client.jar
 | `DepositTest` | Deposits increase balance and return the updated balance, record activity, reject inactive/closed accounts, invalid amounts and missing accounts, roll back on save failure, and serialize concurrent deposits. |
 | `AccountStatusTest` | All four statuses survive a restart, new accounts start InReview, which statuses can send and receive, only empty accounts can be closed, closed accounts cannot be reopened, and a closed type can be opened again as a new account. |
 | `ApproveAccountsTest` | New accounts appear in `PENDING`, `APPROVE` makes them Active and usable, `REJECT` deletes them but keeps the customer, accounts with money can't be rejected, only InReview accounts can be reviewed, a failed save changes nothing, and customers can't use these commands. |
+| `StaffLoanReviewTest` | `PENDINGLOANS` lists only Pending loans, `APPROVELOAN` and `REJECTLOAN` change the status the customer sees in `MYLOANS`, decisions survive a restart, approving pays nothing in, only Pending loans can be decided, a failed save leaves the loan Pending, and customers can't use these commands. |
 | `StaffTest` | The default staff user, roles in the file, the staff menu at login and from `MENU`, `SETSTATUS` (every `FAIL` reason, saving, restarts), and that staff and customers can only use their own commands. |
 | `TransferTest` | Transfers update both balances and histories, invalid amounts and accounts change nothing, a failed save is fully rolled back, and concurrent transfers cannot overdraw. |
 | `LoanApplicationTest` | `APPLYLOAN` saves a Pending application that survives a restart, the amount and term limits, the account must be the customer's own and Active, `MYLOANS` shows only the customer's own loans with their status, a failed save keeps nothing, and a damaged loans file is never overwritten. |
@@ -286,6 +288,9 @@ Everything is plain text over TCP, one message per line. After the username and 
 | `PENDING` | `PENDING` | Staff only. InReview accounts as `<AccountNumber> \| <Username> \| <Type>`, separated by `; `, or `No pending accounts` | Yes |
 | `APPROVE <AccountNumber>` | `APPROVE 00000101` | Staff only. `SUCCESS` or `FAIL: <reason>` | Yes |
 | `REJECT <AccountNumber>` | `REJECT 00000101` | Staff only. Deletes the account. `SUCCESS` or `FAIL: <reason>` | Yes |
+| `PENDINGLOANS` | `PENDINGLOANS` | Staff only. Pending loans as `<LoanId> \| <Username> \| <Amount> \| <Months> months \| <AccountNumber>`, separated by `; `, or `No pending loans` | Yes |
+| `APPROVELOAN <LoanId>` | `APPROVELOAN 1` | Staff only. `SUCCESS` or `FAIL: <reason>` | Yes |
+| `REJECTLOAN <LoanId>` | `REJECTLOAN 1` | Staff only. `SUCCESS` or `FAIL: <reason>` | Yes |
 | `SHOWMYACCOUNTS` | `SHOWMYACCOUNTS` | One line of accounts and balances, e.g. `Savings: 1000.0, Cheque: 250.0`, or `No accounts`. Closed accounts are left out. | Yes |
 | `NEWACCOUNT <Type>` | `NEWACCOUNT Savings` | `SUCCESS`, or `FAIL: <reason>`. Opening balance is always 0 and the status is InReview. Types: Savings, Cheque, Investment. | Yes |
 | `SHOWACTIVITY <AccountType>` | `SHOWACTIVITY Savings` | One line of transactions, e.g. `100.0 \| 2026-11-17 \| Bhagy; -20.0 \| 2026-11-18 \| Shop`, or `No transactions` / `FAIL: <reason>` | Yes |
@@ -355,7 +360,7 @@ Enter Username
 Enter Password
 > staff123
 Checking Details...
-Log In Successful. Staff menu: PENDING, APPROVE <AccountNumber>, REJECT <AccountNumber>, SETSTATUS <AccountNumber> <Status>, MENU, LOGOUT
+Log In Successful. Staff menu: PENDING, APPROVE <AccountNumber>, REJECT <AccountNumber>, PENDINGLOANS, APPROVELOAN <LoanId>, REJECTLOAN <LoanId>, SETSTATUS <AccountNumber> <Status>, MENU, LOGOUT
 > PENDING
 00000302 | John | Savings
 > APPROVE 00000302
@@ -369,7 +374,7 @@ The menu is one line, like every other reply. `MENU` shows it again, and `LOGOUT
 - **The rules still apply:** an account with money can't be closed, and a closed account can't be reopened.
 - **Saved first:** `SUCCESS` is only sent once the change is saved; if saving fails, the status is put back.
 - **Staff can't bank:** anything not on the staff menu, including every customer command, replies `FAIL: Not a staff command. Type MENU to see the staff menu`. So staff can't approve accounts of their own.
-- **Customers can't reach the staff menu:** `MENU` replies `FAIL: Only staff can use the staff menu`, `SETSTATUS` replies `FAIL: Only staff can change account statuses`, and `PENDING`, `APPROVE` and `REJECT` reply `FAIL: Only staff can review new accounts`.
+- **Customers can't reach the staff menu:** `MENU` replies `FAIL: Only staff can use the staff menu`, `SETSTATUS` replies `FAIL: Only staff can change account statuses`, `PENDING`, `APPROVE` and `REJECT` reply `FAIL: Only staff can review new accounts`, and `PENDINGLOANS`, `APPROVELOAN` and `REJECTLOAN` reply `FAIL: Only staff can review loans`.
 
 The code is in `NewBank.loginMessage()`, `NewBank.pendingAccounts()`, `NewBank.reviewAccount()`, `NewBank.setStatus()` and `NewBank.addDefaultStaffIfMissing()`, with the role in `Customer`. `NewBankClientHandler` prints `loginMessage()` after a successful login.
 
@@ -385,10 +390,19 @@ SUCCESS: Loan application 1 is Pending
 ```
 
 - **Limits:** £100.00 to £1,000.00, over 3 to 24 whole months. The money goes into one of the customer's own accounts, which must be Active. Every loan gets a fixed 5% interest rate for now, saved with the loan. The limits are constants at the top of `NewBank` (`MIN_LOAN`, `MAX_LOAN`, `MIN_LOAN_MONTHS`, `MAX_LOAN_MONTHS`, `LOAN_INTEREST_RATE`).
-- **Pending until staff decide:** applying doesn't change any account. `MYLOANS` shows each application's status: Pending, Approved or Rejected. Staff approval is the next ticket, and approving won't pay the money in yet.
+- **Pending until staff decide:** applying doesn't change any account. `MYLOANS` shows each application's status: Pending, Approved or Rejected.
 - **The loan code:** applications are created by `LoanService.newLoanRequest()` from the `loans` package, which now also records the term and the payout account number in `LoanRequest`. That package has its own `Customer` class, so `NewBank` keeps a matching loans `Customer` for each bank customer who applies, by username.
 - **Loan IDs** count up across all customers: 1, 2, 3, and so on. They come from `LoanService`, which counts the loans so far. That's safe because loans are never deleted.
-- **Customers only:** staff get `FAIL: Not a staff command`. `APPLYLOAN` replaces the unused `LOANOPERATIONS` placeholder, which used to reply `null`.
+- **Staff decide:** `PENDINGLOANS` lists every Pending application, and `APPROVELOAN <LoanId>` or `REJECTLOAN <LoanId>` decides one. They go through `LoanService.studyCredit()` (approve) and `LoanService.rejectLoan()` (reject), and only work on Pending loans. Only the status changes: approving doesn't pay the money in yet. The decision is saved before `SUCCESS` is sent, and if saving fails, the loan goes back to Pending (`LoanRequest.undoDecision()`). The customer sees it the next time they type `MYLOANS`:
+
+  ```text
+  > PENDINGLOANS
+  1 | alice | 500.00 | 12 months | 00000101
+  > APPROVELOAN 1
+  SUCCESS
+  ```
+
+- **Customers apply, staff decide:** staff get `FAIL: Not a staff command` for `APPLYLOAN` and `MYLOANS`, and customers get `FAIL: Only staff can review loans` for the staff loan commands. `APPLYLOAN` replaces the unused `LOANOPERATIONS` placeholder, which used to reply `null`.
 
 **Saved in `loans_database.txt`,** next to `customers_database.txt`, one loan per line:
 
@@ -399,7 +413,7 @@ id,username,amount,currentDebt,interestRate,termMonths,accountNumber,status
 
 The status is `PENDING`, `APPROVED` or `REJECTED`. The file is git-ignored and only created when the first customer applies. It works like the customers file: it's rewritten through a temporary file, an application is only reported as saved once the save has worked, and a file that can't be loaded is never overwritten. In that case customers can still bank, but `APPLYLOAN` replies `FAIL: Loan data could not be loaded...` until the file is fixed or removed. Loan payments aren't saved yet, because there's no command to make one.
 
-The code is in `NewBank.applyLoan()`, `NewBank.myLoans()` and `LoanDatabase`.
+The code is in `NewBank.applyLoan()`, `NewBank.myLoans()`, `NewBank.pendingLoans()`, `NewBank.reviewLoan()` and `LoanDatabase`.
 
 ## Architecture
 

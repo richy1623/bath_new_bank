@@ -173,6 +173,19 @@ public class LoanService implements LoanPaymentOperation, CustomerLoanOperations
 		return true;
 	}
 
+	// staff turn down a pending loan (the server's REJECTLOAN)
+	@Override
+	public void rejectLoan(Long loanRequestId) {
+		LoanRequest loan = this.getLoanRequest(loanRequestId);
+		if (loan == null) {
+			throw new IllegalArgumentException("No loan was found with the given id");
+		}
+		if (!loan.isPending()) {
+			throw new IllegalArgumentException("Loan is not pending");
+		}
+		loan.reject();
+	}
+
 	private Long estimateLastLoanId() {
 		Long lastId = 0l;
 		for (Customer customer : customers) {

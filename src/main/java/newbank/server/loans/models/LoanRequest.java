@@ -105,6 +105,21 @@ public class LoanRequest {
 		this.active = true;
 	}
 
+	// a rejected loan is no longer pending, was never approved and is not active
+	public void reject() {
+		this.approved = false;
+		this.pending = false;
+		this.active = false;
+	}
+
+	// puts a decision back to Pending; only used when the decision couldn't be
+	// saved
+	public void undoDecision() {
+		this.approved = false;
+		this.pending = true;
+		this.active = false;
+	}
+
 	public void reduceDebt(BigDecimal amount) {
 		this.currentDebt = currentDebt.subtract(Money.of(amount));
 	}

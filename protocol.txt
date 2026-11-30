@@ -33,7 +33,7 @@ Returns:  Checking Details...
           Log In Successful. What do you want to do?
 or, for staff (role STAFF in the file):
           Checking Details...
-          Log In Successful. Staff menu: PENDING, APPROVE <AccountNumber>, REJECT <AccountNumber>, SETSTATUS <AccountNumber> <Status>, MENU, LOGOUT
+          Log In Successful. Staff menu: PENDING, APPROVE <AccountNumber>, REJECT <AccountNumber>, PENDINGLOANS, APPROVELOAN <LoanId>, REJECTLOAN <LoanId>, SETSTATUS <AccountNumber> <Status>, MENU, LOGOUT
 or:       Checking Details...
           Log In Failed. Please try again.     (then "Enter Username" again)
 There is no limit on the number of attempts.
@@ -91,9 +91,37 @@ They return SUCCESS, or FAIL: <reason>, one of:
 A customer typing PENDING, APPROVE or REJECT gets:
   FAIL: Only staff can review new accounts
 
+PENDINGLOANS
+Staff only. Lists every Pending loan application (see APPLYLOAN) on one line,
+oldest first, as <LoanId> | <Username> | <Amount> | <Months> months | <AccountNumber>.
+e.g. 1 | alice | 500.00 | 12 months | 00000101; 2 | bob | 200.00 | 6 months | 00000201
+Returns "No pending loans" when there are none, or FAIL: Type PENDINGLOANS if
+anything is typed after it.
+
+APPROVELOAN <LoanId>
+e.g. APPROVELOAN 1
+Staff only. Approves a Pending loan. Only the status changes: the money is not
+paid into the account yet.
+
+REJECTLOAN <LoanId>
+e.g. REJECTLOAN 1
+Staff only. Rejects a Pending loan. The customer can apply again.
+
+APPROVELOAN and REJECTLOAN save the decision to loans_database.txt before
+SUCCESS is sent, and the customer sees it the next time they type MYLOANS.
+They return SUCCESS, or FAIL: <reason>, one of:
+  FAIL: Type APPROVELOAN <LoanId>, for example APPROVELOAN 1
+        (or the same with REJECTLOAN)
+  FAIL: Loan <LoanId> not found
+  FAIL: Loan <LoanId> is <Status>. Only Pending loans can be approved or rejected
+  FAIL: Loan data could not be loaded, so decisions cannot be saved right now
+  FAIL: Your details could not be saved, please try again later
+A customer typing PENDINGLOANS, APPROVELOAN or REJECTLOAN gets:
+  FAIL: Only staff can review loans
+
 MENU
 Staff only. Shows the staff menu again:
-  Staff menu: PENDING, APPROVE <AccountNumber>, REJECT <AccountNumber>, SETSTATUS <AccountNumber> <Status>, MENU, LOGOUT
+  Staff menu: PENDING, APPROVE <AccountNumber>, REJECT <AccountNumber>, PENDINGLOANS, APPROVELOAN <LoanId>, REJECTLOAN <LoanId>, SETSTATUS <AccountNumber> <Status>, MENU, LOGOUT
 A customer typing MENU gets: FAIL: Only staff can use the staff menu
 Staff typing anything not on the staff menu, including the customer commands
 below, get:

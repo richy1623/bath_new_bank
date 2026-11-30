@@ -46,6 +46,7 @@ public class NewBank {
 	// shown to staff when they log in and when they type MENU; one line, like every
 	// other reply
 	static final String STAFF_MENU = "Staff menu: PENDING, APPROVE <AccountNumber>, REJECT <AccountNumber>, "
+			+ "PENDINGLOANS, APPROVELOAN <LoanId>, REJECTLOAN <LoanId>, "
 			+ "SETSTATUS <AccountNumber> <Status>, MENU, LOGOUT";
 
 	// only these account types may be created with NEWACCOUNT
@@ -288,6 +289,12 @@ public class NewBank {
 				return "FAIL: Only staff can review new accounts";
 			}
 			return "PENDING".equals(command) ? pendingAccounts(parts) : reviewAccount(parts);
+		}
+		if ("PENDINGLOANS".equals(command) || "APPROVELOAN".equals(command) || "REJECTLOAN".equals(command)) {
+			if (!isStaff) {
+				return "FAIL: Only staff can review loans";
+			}
+			return "PENDINGLOANS".equals(command) ? pendingLoans(parts) : reviewLoan(parts);
 		}
 		if (isStaff) {
 			return "FAIL: Not a staff command. Type MENU to see the staff menu";
@@ -585,6 +592,65 @@ public class NewBank {
 			return "FAIL: Your details could not be saved, please try again later";
 		}
 		return "SUCCESS: Loan application " + loan.getLoanRequestId() + " is Pending";
+	}
+
+	// PENDINGLOANS, staff only: every Pending loan application on one line, oldest
+	// first, as "<LoanId> | <Username> | <Amount> | <Months> months |
+	// <AccountNumber>"
+	private String pendingLoans(String[] parts) {
+		if (parts.length != 1) {
+			return "FAIL: Type PENDINGLOANS";
+		}
+		TreeMap<Long, String> pending = new TreeMap<>();
+		for (Map.Entry<String, newbank.server.loans.models.Customer> entry : loanCustomers.entrySet()) {
+			for (LoanRequest loan : entry.getValue().getLoanRequests()) {
+				if (loan.isPending()) {
+					pending.put(loan.getLoanRequestId(),
+							loan.getLoanRequestId() + " | " + entry.getKey() + " | "
+									+ loan.getRequestedAmount().toPlainString() + " | " + loan.getTermMonths()
+									+ " months | " + loan.getAccountNumber());
+				}
+			}
+		}
+		return pending.isEmpty() ? "No pending loans" : String.join("; ", pending.values());
+	}
+
+	// APPROVELOAN <LoanId> and REJECTLOAN <LoanId>, staff only: decide on a
+	// Pending loan through LoanService (studyCredit() approves, rejectLoan()
+	// rejects). Only the status changes; approving doesn't pay the money in yet.
+	// The customer sees the decision in MYLOANS.
+	private String reviewLoan(String[] parts) {
+		String command = parts[0];
+		if (parts.length != 2) {
+			return "FAIL: Type " + command + " <LoanId>, for example " + command + " 1";
+		}
+		LoanRequest loan = parts[1].matches("[0-9]{1,18}")
+				? loanService.getLoanRequest(Long.parseLong(parts[1]))
+				: null;
+		if (loan == null) {
+			return "FAIL: Loan " + parts[1] + " not found";
+		}
+		if (!loan.isPending()) {
+			return "FAIL: Loan " + parts[1] + " is " + LoanDatabase.status(loan)
+					+ ". Only Pending loans can be approved or rejected";
+		}
+		if (!canSaveLoans) {
+			return "FAIL: Loan data could not be loaded, so decisions cannot be saved right now";
+		}
+		if ("APPROVELOAN".equals(command)) {
+			loanService.studyCredit(loan.getLoanRequestId());
+		} else {
+			loanService.rejectLoan(loan.getLoanRequestId());
+		}
+		try {
+			loanDatabase.save(loanCustomers);
+		} catch (IOException e) {
+			// put it back to Pending, so staff are never told it's saved when it isn't
+			loan.undoDecision();
+			System.out.println("ERROR: could not save loans: " + e.getMessage());
+			return "FAIL: Your details could not be saved, please try again later";
+		}
+		return "SUCCESS";
 	}
 
 	// MYLOANS: the customer's loan applications, oldest first, as

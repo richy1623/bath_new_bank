@@ -205,6 +205,7 @@ class StaffTest {
 		NewBank bank = bank();
 		CustomerID id = bank.checkLogInDetails("Staff", "staff123");
 		assertEquals("Log In Successful. Staff menu: PENDING, APPROVE <AccountNumber>, REJECT <AccountNumber>, "
+				+ "PENDINGLOANS, APPROVELOAN <LoanId>, REJECTLOAN <LoanId>, "
 				+ "SETSTATUS <AccountNumber> <Status>, MENU, LOGOUT", bank.loginMessage(id));
 	}
 
