@@ -1,13 +1,19 @@
 package newbank.server;
 
 import java.io.IOException;
+import java.nio.file.Paths;
 import java.time.Clock;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+
+import newbank.server.loans.models.LoanRequest;
+import newbank.server.loans.services.LoanService;
 
 public class NewBank {
 
@@ -45,6 +51,27 @@ public class NewBank {
 	// only these account types may be created with NEWACCOUNT
 	private static final String[] VALID_ACCOUNT_TYPES = {"Savings", "Cheque", "Investment"};
 
+	// loans use the loan code in newbank.server.loans (LoanService and
+	// LoanRequest).
+	// That code has its own Customer class, so each bank customer who applies gets
+	// a matching loans Customer, found by username. Its full name is written out
+	// below because it would clash with newbank.server.Customer.
+	private static final String LOANS_FILE = "loans_database.txt";
+	static final BigDecimal MIN_LOAN = new BigDecimal("100.00");
+	static final BigDecimal MAX_LOAN = new BigDecimal("1000.00");
+	static final int MIN_LOAN_MONTHS = 3;
+	static final int MAX_LOAN_MONTHS = 24;
+	// every loan gets this fixed rate for now (5%); it is saved with each loan
+	static final BigDecimal LOAN_INTEREST_RATE = new BigDecimal("0.05");
+	private final HashMap<String, newbank.server.loans.models.Customer> loanCustomers = new HashMap<>();
+	// the same loans Customers, for LoanService (which works on a list)
+	private final List<newbank.server.loans.models.Customer> loanCustomerList = new ArrayList<>();
+	private final LoanService loanService = new LoanService(loanCustomerList);
+	private LoanDatabase loanDatabase;
+	// false if the loans file exists but couldn't be loaded, so it is never
+	// overwritten; customers can still bank, but not apply for loans
+	private boolean canSaveLoans = true;
+
 	// package-private (not private) so the tests can create a bank that uses a
 	// temporary file
 	NewBank(String customersFile) {
@@ -81,6 +108,45 @@ public class NewBank {
 			}
 		}
 		addDefaultStaffIfMissing();
+		// the loans file sits next to the customers file, so tests that use a
+		// temporary customers file get a temporary loans file too
+		loadLoans(Paths.get(customersFile).resolveSibling(LOANS_FILE).toString());
+	}
+
+	// loads loans_database.txt if it exists; it's only created when the first
+	// customer applies for a loan
+	private void loadLoans(String loansFile) {
+		loanDatabase = new LoanDatabase(loansFile);
+		if (!loanDatabase.exists()) {
+			return;
+		}
+		if (!canSave) {
+			// customers couldn't be loaded, so their loans can't be matched to them
+			canSaveLoans = false;
+			return;
+		}
+		try {
+			loanDatabase.load(this::loanCustomer);
+		} catch (IOException e) {
+			canSaveLoans = false;
+			System.out.println("ERROR: could not load loans: " + e.getMessage());
+			System.out.println("Saving loans is switched off so " + loansFile + " is not overwritten. "
+					+ "Fix or remove the file and restart the server.");
+		}
+	}
+
+	// the loans Customer for this username, made the first time it's needed; null
+	// if there is no such customer
+	private newbank.server.loans.models.Customer loanCustomer(String userName) {
+		newbank.server.loans.models.Customer loanCustomer = loanCustomers.get(userName);
+		Customer customer = customers.get(userName);
+		if (loanCustomer == null && customer != null) {
+			loanCustomer = new newbank.server.loans.models.Customer((long) customer.getId(), customer.getFullName(),
+					null, new ArrayList<>(), new ArrayList<>());
+			loanCustomers.put(userName, loanCustomer);
+			loanCustomerList.add(loanCustomer);
+		}
+		return loanCustomer;
 	}
 
 	// adds the Staff / staff123 user if there is no staff user yet, including to
@@ -247,8 +313,10 @@ public class NewBank {
 				return newAccount(customer, parts);
 			case "SHOWACTIVITY" :
 				return showActivity(customer, parts);
-			case "LOANOPERATIONS" :
-				return null;
+			case "APPLYLOAN" :
+				return applyLoan(customer, parts);
+			case "MYLOANS" :
+				return myLoans(customer, parts);
 			default :
 				return "FAIL: Unknown command";
 		}
@@ -470,6 +538,73 @@ public class NewBank {
 		} catch (NumberFormatException | ArithmeticException e) {
 			return "FAIL: Amount must be a positive number with at most 2 decimal places";
 		}
+	}
+
+	// APPLYLOAN <Amount> <Months> <AccountType>: saves a Pending loan application.
+	// Approving it doesn't pay the money in yet; the account is only recorded.
+	private String applyLoan(CustomerID customerID, String[] parts) {
+		if (parts.length != 4) {
+			return "FAIL: Type APPLYLOAN <Amount> <Months> <AccountType>, for example APPLYLOAN 500 12 Savings";
+		}
+		if (!parts[1].matches("[0-9]{1,12}([.][0-9]{1,2})?")) {
+			return "FAIL: Amount must be a positive number with at most 2 decimal places";
+		}
+		BigDecimal amount = new BigDecimal(parts[1]).setScale(2, RoundingMode.UNNECESSARY);
+		if (amount.compareTo(MIN_LOAN) < 0 || amount.compareTo(MAX_LOAN) > 0) {
+			return "FAIL: Loan amount must be between " + MIN_LOAN + " and " + MAX_LOAN;
+		}
+		if (!parts[2].matches("[0-9]{1,3}") || Integer.parseInt(parts[2]) < MIN_LOAN_MONTHS
+				|| Integer.parseInt(parts[2]) > MAX_LOAN_MONTHS) {
+			return "FAIL: Term must be a whole number of months from " + MIN_LOAN_MONTHS + " to " + MAX_LOAN_MONTHS;
+		}
+		int months = Integer.parseInt(parts[2]);
+		Account account = customers.get(customerID.getKey()).getAccount(parts[3]);
+		if (account == null) {
+			return "FAIL: Account " + parts[3] + " not found";
+		}
+		if (!account.isActive()) {
+			return "FAIL: Your " + account.getAccountName() + " account is " + account.getStatus()
+					+ ". Loans can only be paid into an Active account";
+		}
+		if (!canSave) {
+			return "FAIL: Customer data could not be loaded, so changes cannot be saved right now";
+		}
+		if (!canSaveLoans) {
+			return "FAIL: Loan data could not be loaded, so applications cannot be saved right now";
+		}
+		newbank.server.loans.models.Customer loanCustomer = loanCustomer(customerID.getKey());
+		LoanRequest loan = loanService.newLoanRequest(loanCustomer, amount, LOAN_INTEREST_RATE, months,
+				account.getAccountNumber());
+		try {
+			loanDatabase.save(loanCustomers);
+		} catch (IOException e) {
+			// undo, so the customer is never told it's saved when it would be lost on
+			// restart
+			loanCustomer.getLoanRequests().remove(loan);
+			System.out.println("ERROR: could not save loans: " + e.getMessage());
+			return "FAIL: Your details could not be saved, please try again later";
+		}
+		return "SUCCESS: Loan application " + loan.getLoanRequestId() + " is Pending";
+	}
+
+	// MYLOANS: the customer's loan applications, oldest first, as
+	// "<LoanId> | <Amount> | <Months> months | <AccountNumber> | <Status>"
+	private String myLoans(CustomerID customerID, String[] parts) {
+		if (parts.length != 1) {
+			return "FAIL: Type MYLOANS";
+		}
+		newbank.server.loans.models.Customer loanCustomer = loanCustomers.get(customerID.getKey());
+		if (loanCustomer == null || loanCustomer.getLoanRequests().isEmpty()) {
+			return "No loan applications";
+		}
+		TreeMap<Long, String> loans = new TreeMap<>();
+		for (LoanRequest loan : loanCustomer.getLoanRequests()) {
+			loans.put(loan.getLoanRequestId(),
+					loan.getLoanRequestId() + " | " + loan.getRequestedAmount().toPlainString() + " | "
+							+ loan.getTermMonths() + " months | " + loan.getAccountNumber() + " | "
+							+ LoanDatabase.status(loan));
+		}
+		return String.join("; ", loans.values());
 	}
 
 	// DEPOSIT <AccountType> <Amount>

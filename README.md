@@ -2,7 +2,7 @@
 
 A small bank client and server written with plain Java sockets. The server listens on port 14002, gives each connection its own thread, asks for a username and password, then reads commands one line at a time.
 
-The protocol in [protocol.txt](protocol.txt) lists the socket commands. `REGISTER`, `SHOWMYACCOUNTS`, `NEWACCOUNT`, `SHOWACTIVITY`, `SHOWACCOUNTDETAILS`, `TRANSFER`, `DEPOSIT` and `WITHDRAW` are implemented.
+The protocol in [protocol.txt](protocol.txt) lists the socket commands. `REGISTER`, `SHOWMYACCOUNTS`, `NEWACCOUNT`, `SHOWACTIVITY`, `SHOWACCOUNTDETAILS`, `TRANSFER`, `DEPOSIT`, `WITHDRAW`, `APPLYLOAN` and `MYLOANS` are implemented.
 
 ## Contents
 
@@ -23,6 +23,7 @@ bath_new_bank/
 ├── pom.xml
 ├── protocol.txt
 ├── customers_database.txt   (created on first run, not in git)
+├── loans_database.txt       (created by the first loan application, not in git)
 ├── src/
 │   ├── main/java/newbank/
 │   │   ├── client/ExampleClient.java
@@ -31,6 +32,8 @@ bath_new_bank/
 │   │       ├── NewBankClientHandler.java
 │   │       ├── NewBank.java
 │   │       ├── CustomerDatabase.java
+│   │       ├── LoanDatabase.java
+│   │       ├── loans/            (loan models and LoanService)
 │   │       ├── Customer.java
 │   │       ├── Account.java
 │   │       ├── Transaction.java
@@ -43,6 +46,7 @@ bath_new_bank/
 │       ├── AccountNumberTest.java
 │       ├── AccountDisplayAndNumberingTest.java
 │       ├── DepositTest.java
+│       ├── LoanApplicationTest.java
 │       ├── AccountStatusTest.java
 │       ├── ApproveAccountsTest.java
 │       ├── StaffTest.java
@@ -57,6 +61,8 @@ bath_new_bank/
 | `NewBankClientHandler` | Runs the register and login prompts, then reads requests in a loop and writes back the replies. |
 | `NewBank` | Singleton holding all customers in a `HashMap<String, Customer>`. Handles registration, login and command dispatch; its public methods are `synchronized`. |
 | `CustomerDatabase` | Saves customers to and loads them from `customers_database.txt`. |
+| `LoanDatabase` | Saves loan applications to and loads them from `loans_database.txt`. |
+| `loans.services.LoanService` | The loan code: creates loan requests and handles payments. `NewBank` uses it for `APPLYLOAN`. |
 | `Customer` | A unique number ID, a full name, a password and a list of `Account`s. Its only constructor takes all three, so there's no customer without an ID. |
 | `Account` | An account type, unique number, status, exact decimal balance and a list of `Transaction`s. |
 | `Transaction` | One account activity entry: amount, date and beneficiary. |
@@ -135,6 +141,7 @@ java -jar target/newbank-client.jar
 | `ApproveAccountsTest` | New accounts appear in `PENDING`, `APPROVE` makes them Active and usable, `REJECT` deletes them but keeps the customer, accounts with money can't be rejected, only InReview accounts can be reviewed, a failed save changes nothing, and customers can't use these commands. |
 | `StaffTest` | The default staff user, roles in the file, the staff menu at login and from `MENU`, `SETSTATUS` (every `FAIL` reason, saving, restarts), and that staff and customers can only use their own commands. |
 | `TransferTest` | Transfers update both balances and histories, invalid amounts and accounts change nothing, a failed save is fully rolled back, and concurrent transfers cannot overdraw. |
+| `LoanApplicationTest` | `APPLYLOAN` saves a Pending application that survives a restart, the amount and term limits, the account must be the customer's own and Active, `MYLOANS` shows only the customer's own loans with their status, a failed save keeps nothing, and a damaged loans file is never overwritten. |
 | `WithdrawalTest` | Withdrawals decrease balance and return the updated balance, record negative activity, reject inactive/closed/in-review accounts, insufficient funds and invalid inputs, roll back on save failure, and prevent concurrent overdrafts. |
 
 `NewBank` has package-private constructors so tests can use a temporary file and a fixed `Clock`. The server itself uses `customers_database.txt` and the system clock.
@@ -286,6 +293,8 @@ Everything is plain text over TCP, one message per line. After the username and 
 | `TRANSFER <FromType> <ReceivingAccountNumber> <Amount>` | `TRANSFER Savings 00000301 25.50` | `SUCCESS` or `FAIL: <reason>` | Yes |
 | `DEPOSIT <AccountType> <Amount>` | `DEPOSIT Savings 50.00` | `SUCCESS: New balance is <balance>` or `FAIL: <reason>` | Yes |
 | `WITHDRAW <AccountType> <Amount>` | `WITHDRAW Savings 50.00` | `SUCCESS: New balance is <balance>` or `FAIL: <reason>` | Yes |
+| `APPLYLOAN <Amount> <Months> <AccountType>` | `APPLYLOAN 500 12 Savings` | `SUCCESS: Loan application <LoanId> is Pending` or `FAIL: <reason>` | Yes |
+| `MYLOANS` | `MYLOANS` | `<LoanId> \| <Amount> \| <Months> months \| <AccountNumber> \| <Status>`, separated by `; `, or `No loan applications` | Yes |
 | `MOVE <Amount> <From> <To>` | `MOVE 100 Main Savings` | `FAIL: MOVE is not implemented` | No |
 | `PAY <Person/Company> <Amount>` | `PAY John 100` | `SUCCESS` or `FAIL` | No, always `FAIL` |
 
@@ -363,6 +372,34 @@ The menu is one line, like every other reply. `MENU` shows it again, and `LOGOUT
 - **Customers can't reach the staff menu:** `MENU` replies `FAIL: Only staff can use the staff menu`, `SETSTATUS` replies `FAIL: Only staff can change account statuses`, and `PENDING`, `APPROVE` and `REJECT` reply `FAIL: Only staff can review new accounts`.
 
 The code is in `NewBank.loginMessage()`, `NewBank.pendingAccounts()`, `NewBank.reviewAccount()`, `NewBank.setStatus()` and `NewBank.addDefaultStaffIfMissing()`, with the role in `Customer`. `NewBankClientHandler` prints `loginMessage()` after a successful login.
+
+### Loans
+
+Customers apply for a loan with one line, and check on it with `MYLOANS`:
+
+```text
+> APPLYLOAN 500 12 Savings
+SUCCESS: Loan application 1 is Pending
+> MYLOANS
+1 | 500.00 | 12 months | 00000101 | Pending
+```
+
+- **Limits:** £100.00 to £1,000.00, over 3 to 24 whole months. The money goes into one of the customer's own accounts, which must be Active. Every loan gets a fixed 5% interest rate for now, saved with the loan. The limits are constants at the top of `NewBank` (`MIN_LOAN`, `MAX_LOAN`, `MIN_LOAN_MONTHS`, `MAX_LOAN_MONTHS`, `LOAN_INTEREST_RATE`).
+- **Pending until staff decide:** applying doesn't change any account. `MYLOANS` shows each application's status: Pending, Approved or Rejected. Staff approval is the next ticket, and approving won't pay the money in yet.
+- **The loan code:** applications are created by `LoanService.newLoanRequest()` from the `loans` package, which now also records the term and the payout account number in `LoanRequest`. That package has its own `Customer` class, so `NewBank` keeps a matching loans `Customer` for each bank customer who applies, by username.
+- **Loan IDs** count up across all customers: 1, 2, 3, and so on. They come from `LoanService`, which counts the loans so far. That's safe because loans are never deleted.
+- **Customers only:** staff get `FAIL: Not a staff command`. `APPLYLOAN` replaces the unused `LOANOPERATIONS` placeholder, which used to reply `null`.
+
+**Saved in `loans_database.txt`,** next to `customers_database.txt`, one loan per line:
+
+```text
+id,username,amount,currentDebt,interestRate,termMonths,accountNumber,status
+1,alice,500.00,500.00,0.05,12,00000101,PENDING
+```
+
+The status is `PENDING`, `APPROVED` or `REJECTED`. The file is git-ignored and only created when the first customer applies. It works like the customers file: it's rewritten through a temporary file, an application is only reported as saved once the save has worked, and a file that can't be loaded is never overwritten. In that case customers can still bank, but `APPLYLOAN` replies `FAIL: Loan data could not be loaded...` until the file is fixed or removed. Loan payments aren't saved yet, because there's no command to make one.
+
+The code is in `NewBank.applyLoan()`, `NewBank.myLoans()` and `LoanDatabase`.
 
 ## Architecture
 

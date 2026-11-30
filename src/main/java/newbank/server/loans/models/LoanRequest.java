@@ -14,6 +14,10 @@ public class LoanRequest {
 	private Boolean approved;
 	private Boolean pending;
 	private List<LoanPayment> loanPayments;
+	// set when a customer applies through the server (APPLYLOAN); null for loans
+	// created without them
+	private Integer termMonths;
+	private String accountNumber;
 
 	// New Loan Request
 	public LoanRequest(Long loanRequestId, Customer customer, BigDecimal requestedAmount, BigDecimal currentDebt,
@@ -78,6 +82,21 @@ public class LoanRequest {
 
 	public List<LoanPayment> getLoanPayments() {
 		return loanPayments;
+	}
+
+	// the loan's length in months
+	public Integer getTermMonths() {
+		return termMonths;
+	}
+
+	// the number of the account the money should be paid into
+	public String getAccountNumber() {
+		return accountNumber;
+	}
+
+	public void setApplicationDetails(int termMonths, String accountNumber) {
+		this.termMonths = termMonths;
+		this.accountNumber = accountNumber;
 	}
 
 	public void approve() {

@@ -139,6 +139,23 @@ public class LoanService implements LoanPaymentOperation, CustomerLoanOperations
 		return newLoan;
 	}
 
+	// used by the server's APPLYLOAN: the same checks as above, plus the term and
+	// the account the money should be paid into. Both are checked first, so a bad
+	// value never leaves a half-made request behind.
+	@Override
+	public LoanRequest newLoanRequest(Customer customer, BigDecimal amount, BigDecimal interestRate, int termMonths,
+			String accountNumber) {
+		if (termMonths <= 0) {
+			throw new IllegalArgumentException("Invalid loan term");
+		}
+		if (accountNumber == null || accountNumber.isEmpty()) {
+			throw new IllegalArgumentException("Invalid account number");
+		}
+		LoanRequest newLoan = newLoanRequest(customer, amount, interestRate);
+		newLoan.setApplicationDetails(termMonths, accountNumber);
+		return newLoan;
+	}
+
 	@Override
 	public Boolean studyCredit(Long loanRequestId) {
 		// 1. Find Loan

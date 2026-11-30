@@ -23,3 +23,6 @@ customers_database.txt
 
 target/
 .zed/
+
+# NewBank loan applications (created when the first customer applies)
+loans_database.txt

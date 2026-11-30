@@ -218,3 +218,33 @@ Returns FAIL: <reason> on error, one of:
   FAIL: Not enough money
   FAIL: Customer data could not be loaded, so changes cannot be saved right now
   FAIL: Your details could not be saved, please try again later
+
+APPLYLOAN <Amount> <Months> <AccountType>
+e.g. APPLYLOAN 500 12 Savings
+Requires login (customers only). Applies for a loan of <Amount>, paid back over
+<Months>, to be paid into the customer's <AccountType> account.
+  Amount:  100.00 to 1000.00, a plain number with at most 2 decimal places
+  Months:  a whole number from 3 to 24
+  Account: one of the customer's own accounts (any capitalisation), and it must
+           be Active
+Every loan gets a fixed 5% interest rate. The application is saved to
+loans_database.txt with status Pending before SUCCESS is sent. Applying doesn't
+change any account; staff decide on the application later.
+Returns SUCCESS: Loan application <LoanId> is Pending, or FAIL: <reason>, one of:
+  FAIL: Type APPLYLOAN <Amount> <Months> <AccountType>, for example APPLYLOAN 500 12 Savings
+  FAIL: Amount must be a positive number with at most 2 decimal places
+  FAIL: Loan amount must be between 100.00 and 1000.00
+  FAIL: Term must be a whole number of months from 3 to 24
+  FAIL: Account <AccountType> not found
+  FAIL: Your <AccountType> account is <Status>. Loans can only be paid into an Active account
+  FAIL: Customer data could not be loaded, so changes cannot be saved right now
+  FAIL: Loan data could not be loaded, so applications cannot be saved right now
+  FAIL: Your details could not be saved, please try again later
+
+MYLOANS
+Requires login (customers only). Lists the customer's loan applications on one
+line, oldest first, as <LoanId> | <Amount> | <Months> months | <AccountNumber> | <Status>.
+Status is Pending, Approved or Rejected.
+e.g. 1 | 500.00 | 12 months | 00000101 | Pending; 2 | 250.00 | 6 months | 00000101 | Approved
+Returns "No loan applications" when there are none, or FAIL: Type MYLOANS if
+anything is typed after it.
