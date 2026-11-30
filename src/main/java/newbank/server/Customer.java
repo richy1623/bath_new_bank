@@ -1,13 +1,22 @@
 package newbank.server;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import lombok.Getter;
+import lombok.NonNull;
+import org.springframework.security.crypto.argon2.Argon2PasswordEncoder;
+
 import java.util.ArrayList;
 
+@Getter
 public class Customer {
+
+	private static final Argon2PasswordEncoder PASSWORD_ENCODER = new Argon2PasswordEncoder(16, 32, 1, 19456, 2);
 
 	private ArrayList<Account> accounts;
 	private int id;
 	private String fullName;
-	private String password;
+	private String passwordHash;
+	private String username;
 	// staff can change account statuses but can't bank; REGISTER always creates
 	// customers
 	private Role role = Role.CUSTOMER;
@@ -16,32 +25,26 @@ public class Customer {
 		CUSTOMER, STAFF
 	}
 
+	Customer() {
+
+	}
+
 	// the only constructor: every customer must have an ID, so there's no empty
 	// Customer()
 	// (used by REGISTER, the test data, and when loading the customers file)
-	public Customer(int id, String fullName, String password) {
+	public Customer(int id, String fullName, @NonNull String password, @NonNull String username) {
 		accounts = new ArrayList<>();
 		this.id = id;
 		this.fullName = fullName;
-		this.password = password;
-	}
-
-	public int getId() {
-		return id;
-	}
-
-	public String getFullName() {
-		return fullName;
-	}
-
-	public Role getRole() {
-		return role;
+		this.passwordHash = PASSWORD_ENCODER.encode(password);
+		this.username = username;
 	}
 
 	void setRole(Role role) {
 		this.role = java.util.Objects.requireNonNull(role);
 	}
 
+	@JsonIgnore
 	public boolean isStaff() {
 		return role == Role.STAFF;
 	}
@@ -53,8 +56,7 @@ public class Customer {
 		if (attempt == null) {
 			return false;
 		}
-		String saved = (password == null) ? "" : password;
-		return saved.equals(attempt);
+		return PASSWORD_ENCODER.matches(attempt, passwordHash);
 	}
 
 	// closed accounts are left out; SHOWACCOUNTDETAILS still lists them
@@ -128,13 +130,4 @@ public class Customer {
 		return account != null && account.getStatus() != Account.Status.CLOSED;
 	}
 
-	// used when saving to the customers file; test customers have no password, so
-	// this can be null
-	public String getPassword() {
-		return password;
-	}
-
-	public ArrayList<Account> getAccounts() {
-		return accounts;
-	}
 }

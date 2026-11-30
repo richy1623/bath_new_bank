@@ -1,5 +1,7 @@
 package newbank.server;
 
+import lombok.Getter;
+
 import java.io.IOException;
 import java.time.Clock;
 import java.time.LocalDate;
@@ -12,7 +14,7 @@ public class NewBank {
 	// customers are saved to this plain text file (in the folder the server is
 	// started from,
 	// which is the project folder when you follow the README)
-	private static final String CUSTOMERS_FILE = "customers_database.txt";
+	private static final String CUSTOMERS_FILE = "customers_database_2.txt";
 
 	private static class Holder {
 		static final NewBank BANK = new NewBank(CUSTOMERS_FILE);
@@ -24,6 +26,7 @@ public class NewBank {
 	private boolean canSave = true;
 	// the ID the next registered customer will get (one more than the highest ID so
 	// far)
+	@Getter
 	private int nextId = 1;
 	private final Clock clock;
 
@@ -96,7 +99,7 @@ public class NewBank {
 					"WARNING: no staff user was added, because a customer is already called " + DEFAULT_STAFF_USERNAME);
 			return;
 		}
-		Customer staff = new Customer(nextId++, "Staff", DEFAULT_STAFF_PASSWORD);
+		Customer staff = new Customer(nextId++, "Staff", DEFAULT_STAFF_PASSWORD, DEFAULT_STAFF_USERNAME);
 		staff.setRole(Customer.Role.STAFF);
 		customers.put(DEFAULT_STAFF_USERNAME, staff);
 		String saveError = saveCustomers();
@@ -107,19 +110,19 @@ public class NewBank {
 
 	private void addTestData() {
 		// test customers get IDs 1-3 and have no full name or password
-		Customer bhagy = new Customer(nextId++, "", null);
+		Customer bhagy = new Customer(nextId++, "Bhagy", "", "Bhagy");
 		Account bhagySavings = new Account("Savings", 1000.0);
 		bhagySavings.addTransaction(new Transaction(1000.0, LocalDate.now(clock), "Opening"));
 		bhagy.addAccount(bhagySavings);
 		customers.put("Bhagy", bhagy);
 
-		Customer christina = new Customer(nextId++, "", null);
+		Customer christina = new Customer(nextId++, "Christina", "", "Christina");
 		Account christinaSavings = new Account("Savings", 1500.0);
 		christinaSavings.addTransaction(new Transaction(1500.0, LocalDate.now(clock), "Opening"));
 		christina.addAccount(christinaSavings);
 		customers.put("Christina", christina);
 
-		Customer john = new Customer(nextId++, "", null);
+		Customer john = new Customer(nextId++, "John", "", "John");
 		Account johnCheque = new Account("Cheque", 250.0);
 		johnCheque.addTransaction(new Transaction(250.0, LocalDate.now(clock), "Opening"));
 		john.addAccount(johnCheque);
@@ -182,7 +185,7 @@ public class NewBank {
 		if (!canSave) {
 			return "FAIL: Customer data could not be loaded, so new customers cannot be saved right now";
 		}
-		Customer newCustomer = new Customer(nextId++, fullName, password);
+		Customer newCustomer = new Customer(nextId++, fullName, password, userName);
 		customers.put(userName, newCustomer);
 		String saveError = saveCustomers();
 		if (saveError != null) {

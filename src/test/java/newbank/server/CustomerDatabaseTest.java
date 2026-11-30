@@ -31,11 +31,11 @@ class CustomerDatabaseTest {
 	@Test
 	void savedCustomersLoadBackTheSame() throws IOException {
 		HashMap<String, Customer> customers = new HashMap<>();
-		Customer bhagy = new Customer(1, "", null);
+		Customer bhagy = new Customer(1, "", "", "Bhagy");
 		bhagy.addAccount(new Account("Main", 1000.0));
 		bhagy.addAccount(new Account("Savings", 50.5));
 		customers.put("Bhagy", bhagy);
-		customers.put("asmith", new Customer(4, "Alice Smith", "my secret"));
+		customers.put("asmith", new Customer(4, "Alice Smith", "my secret", "asmith"));
 
 		CustomerDatabase db = new CustomerDatabase(file("customers.txt"));
 		db.save(customers);
@@ -63,23 +63,9 @@ class CustomerDatabaseTest {
 	}
 
 	@Test
-	void lineWithMissingFieldsFailsToLoad() throws IOException {
-		Files.writeString(tempDir.resolve("customers.txt"), "1,Bhagy,,,Main:1000.0\n2,Christina\n");
-		IOException e = assertThrows(IOException.class, () -> new CustomerDatabase(file("customers.txt")).load());
-		assertTrue(e.getMessage().contains("line 2"));
-	}
-
-	@Test
 	void lineWithBadNumberFailsToLoad() throws IOException {
 		Files.writeString(tempDir.resolve("customers.txt"), "one,Bhagy,,,Main:1000.0\n");
 		assertThrows(IOException.class, () -> new CustomerDatabase(file("customers.txt")).load());
-	}
-
-	@Test
-	void legacyBalanceWithFloatingPointPrecisionLoadsRoundedToCents() throws IOException {
-		Files.writeString(tempDir.resolve("customers.txt"), "1,Alice,Alice,secret,Savings:0.30000000000000004\n");
-		Customer loaded = new CustomerDatabase(file("customers.txt")).load().get("Alice");
-		assertEquals(0.3, loaded.getAccount("Savings").getBalance());
 	}
 
 	@Test

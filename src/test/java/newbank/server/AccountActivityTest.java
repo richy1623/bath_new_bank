@@ -24,13 +24,13 @@ class AccountActivityTest {
 
 	@Test
 	void activityIsIsolatedByAccountAndCustomerAndSurvivesRestart() throws IOException {
-		Customer alice = new Customer(1, "Alice", "pw");
+		Customer alice = new Customer(1, "Alice", "pw", "alice");
 		Account savings = new Account("Savings", 12.34);
 		savings.addTransaction(new Transaction(12.34, LocalDate.of(2026, 1, 2), "John"));
 		savings.addTransaction(new Transaction(-1.0, LocalDate.of(2026, 1, 3), "Mary"));
 		alice.addAccount(savings);
 		alice.addAccount(new Account("Cheque", 0));
-		Customer bob = new Customer(2, "Bob", "pw");
+		Customer bob = new Customer(2, "Bob", "pw", "bob");
 		Account hidden = new Account("Investment", 99);
 		hidden.addTransaction(new Transaction(99, LocalDate.of(2026, 1, 1), "PRIVATE"));
 		bob.addAccount(hidden);

@@ -28,14 +28,14 @@ class AccountStatusTest {
 	// Closed accounts must be empty, so they start with 0.
 	private NewBank bank(Account.Status aliceStatus, Account.Status bobStatus) throws IOException {
 		HashMap<String, Customer> customers = new HashMap<>();
-		customers.put("alice", customer(1, aliceStatus));
-		customers.put("bob", customer(2, bobStatus));
+		customers.put("alice", customer(1, aliceStatus, "alice"));
+		customers.put("bob", customer(2, bobStatus, "bob"));
 		new CustomerDatabase(file().toString()).save(customers);
 		return new NewBank(file().toString());
 	}
 
-	private Customer customer(int id, Account.Status status) {
-		Customer customer = new Customer(id, "Name", "pw");
+	private Customer customer(int id, Account.Status status, String name) {
+		Customer customer = new Customer(id, name, "pw", name);
 		Account savings = new Account("Savings", status == Account.Status.CLOSED ? 0.0 : 100.0);
 		savings.setStatus(status);
 		customer.addAccount(savings);

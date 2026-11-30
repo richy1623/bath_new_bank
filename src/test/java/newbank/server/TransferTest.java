@@ -26,11 +26,11 @@ class TransferTest {
 	}
 
 	private NewBank bank() throws Exception {
-		Customer a = new Customer(1, "Alice", "pw");
+		Customer a = new Customer(1, "Alice", "pw", "alice");
 		Account savings = new Account("Savings", 100.3);
 		a.addAccount(savings);
 		a.addAccount(new Account("Cheque", 0));
-		Customer b = new Customer(2, "Bob", "pw");
+		Customer b = new Customer(2, "Bob", "pw", "bob");
 		Account receiving = new Account("Savings", 0.1);
 		b.addAccount(receiving);
 		HashMap<String, Customer> map = new HashMap<>();

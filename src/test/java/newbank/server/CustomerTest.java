@@ -8,7 +8,7 @@ class CustomerTest {
 
 	@Test
 	void newCustomerHasDetailsAndNoAccounts() {
-		Customer c = new Customer(7, "Alice Smith", "secret");
+		Customer c = new Customer(7, "Alice Smith", "secret", "alice");
 		assertEquals(7, c.getId());
 		assertEquals("Alice Smith", c.getFullName());
 		assertTrue(c.getAccounts().isEmpty());
@@ -16,13 +16,13 @@ class CustomerTest {
 
 	@Test
 	void correctPasswordMatches() {
-		Customer c = new Customer(1, "Alice Smith", "my secret");
+		Customer c = new Customer(1, "Alice Smith", "my secret", "alice");
 		assertTrue(c.checkPassword("my secret"));
 	}
 
 	@Test
 	void wrongPasswordDoesNotMatch() {
-		Customer c = new Customer(1, "Alice Smith", "secret");
+		Customer c = new Customer(1, "Alice Smith", "secret", "alice");
 		assertFalse(c.checkPassword("Secret"));
 		assertFalse(c.checkPassword(""));
 		assertFalse(c.checkPassword(null));
@@ -32,8 +32,8 @@ class CustomerTest {
 	void customerWithoutPasswordOnlyMatchesBlank() {
 		// test customers have no password (null in addTestData, "" once loaded from the
 		// file)
-		assertTrue(new Customer(1, "", null).checkPassword(""));
-		assertTrue(new Customer(1, "", "").checkPassword(""));
-		assertFalse(new Customer(1, "", null).checkPassword("anything"));
+		assertTrue(new Customer(1, "", "", "alice").checkPassword(""));
+		assertTrue(new Customer(1, "", "", "alice").checkPassword(""));
+		assertFalse(new Customer(1, "", "", "alice").checkPassword("anything"));
 	}
 }

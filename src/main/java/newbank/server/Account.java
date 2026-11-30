@@ -1,5 +1,8 @@
 package newbank.server;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import lombok.Getter;
+
 import java.util.ArrayList;
 import java.util.List;
 import java.math.BigDecimal;
@@ -7,11 +10,16 @@ import java.math.RoundingMode;
 
 public class Account {
 
+	@Getter
 	private Long accountId;
+	@Getter
 	private String accountName;
 	private BigDecimal balance;
+	@Getter
 	private String accountNumber;
+	@Getter
 	private Status status = Status.ACTIVE;
+	@Getter
 	private Customer customer;
 	private ArrayList<Transaction> transactions = new ArrayList<>();
 
@@ -29,6 +37,9 @@ public class Account {
 		public String toString() {
 			return label;
 		}
+	}
+
+	Account() {
 	}
 
 	public Account(String accountName, double openingBalance) {
@@ -52,19 +63,11 @@ public class Account {
 		return shown.toPlainString();
 	}
 
-	public String getAccountNumber() {
-		return accountNumber;
-	}
-
 	void setAccountNumber(String accountNumber) {
 		if (!accountNumber.matches("[0-9]+")) {
 			throw new IllegalArgumentException("Account number must contain digits");
 		}
 		this.accountNumber = accountNumber;
-	}
-
-	public Status getStatus() {
-		return status;
 	}
 
 	// an account can only be closed once it is empty, and can't be reopened
@@ -81,6 +84,7 @@ public class Account {
 	}
 
 	// only Active accounts can deposit, withdraw or send a transfer
+	@JsonIgnore
 	public boolean isActive() {
 		return status == Status.ACTIVE;
 	}
@@ -97,11 +101,11 @@ public class Account {
 	}
 
 	public BigDecimal balanceAmount() {
-		return balance;
+		return balance.setScale(2, RoundingMode.UNNECESSARY);
 	}
 
 	void restore(BigDecimal balance, int transactionCount) {
-		this.balance = balance;
+		setBalance(balance);
 		transactions.subList(transactionCount, transactions.size()).clear();
 	}
 
@@ -113,14 +117,6 @@ public class Account {
 	public Account(String accountName, double openingBalance, Customer customer) {
 		this(accountName, openingBalance);
 		this.customer = customer;
-	}
-
-	public Customer getCustomer() {
-		return customer;
-	}
-
-	public String getAccountName() {
-		return accountName;
 	}
 
 	public double getBalance() {
@@ -135,12 +131,12 @@ public class Account {
 		transactions.add(transaction);
 	}
 
-	public Long getAccountId() {
-		return accountId;
-	}
-
 	public String toString() {
 		return (accountName + ": " + format(balance));
+	}
+
+	public void setBalance(BigDecimal balance) {
+		this.balance = balance.setScale(2, RoundingMode.HALF_UP);
 	}
 
 }

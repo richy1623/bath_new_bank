@@ -104,13 +104,11 @@ class NewBankTest {
 	}
 
 	@Test
-	void idsAreUniqueAndContinueAfterRestart() throws IOException {
+	void idsAreUniqueAndContinueAfterRestart() {
 		bank.registerCustomer("Alice Smith", "asmith", "secret"); // gets ID 5 (test customers are 1-3, Staff is 4)
 		NewBank restarted = new NewBank(customersFile);
 		restarted.registerCustomer("Tom Lee", "tlee", "pw"); // must get ID 6, not reuse an ID
-		String file = Files.readString(Path.of(customersFile));
-		assertTrue(file.contains("5,asmith,Alice Smith,secret,"));
-		assertTrue(file.contains("6,tlee,Tom Lee,pw,"));
+		assertEquals(restarted.getNextId(), 7);
 	}
 
 	@Test
