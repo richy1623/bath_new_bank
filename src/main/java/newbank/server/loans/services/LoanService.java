@@ -139,6 +139,23 @@ public class LoanService implements LoanPaymentOperation, CustomerLoanOperations
 		return newLoan;
 	}
 
+	// used by the server's APPLYLOAN: the same checks as above, plus the term and
+	// the account the money should be paid into. Both are checked first, so a bad
+	// value never leaves a half-made request behind.
+	@Override
+	public LoanRequest newLoanRequest(Customer customer, BigDecimal amount, BigDecimal interestRate, int termMonths,
+			String accountNumber) {
+		if (termMonths <= 0) {
+			throw new IllegalArgumentException("Invalid loan term");
+		}
+		if (accountNumber == null || accountNumber.isEmpty()) {
+			throw new IllegalArgumentException("Invalid account number");
+		}
+		LoanRequest newLoan = newLoanRequest(customer, amount, interestRate);
+		newLoan.setApplicationDetails(termMonths, accountNumber);
+		return newLoan;
+	}
+
 	@Override
 	public Boolean studyCredit(Long loanRequestId) {
 		// 1. Find Loan
@@ -154,6 +171,30 @@ public class LoanService implements LoanPaymentOperation, CustomerLoanOperations
 		// loans)
 		loan.approve();
 		return true;
+	}
+
+	// staff turn down a pending loan (the server's REJECTLOAN)
+	@Override
+	public void rejectLoan(Long loanRequestId) {
+		LoanRequest loan = this.getLoanRequest(loanRequestId);
+		if (loan == null) {
+			throw new IllegalArgumentException("No loan was found with the given id");
+		}
+		if (!loan.isPending()) {
+			throw new IllegalArgumentException("Loan is not pending");
+		}
+		loan.reject();
+	}
+
+	// what the customer owes over the whole term: the amount plus simple interest,
+	// with the rate as a yearly rate. e.g. 500 at 0.05 for 12 months = 525.00, for
+	// 6 months = 512.50. Rounded to the nearest penny.
+	@Override
+	public BigDecimal amountOwed(LoanRequest loan) {
+		BigDecimal interest = loan.getRequestedAmount().multiply(loan.getInterestRate())
+				.multiply(BigDecimal.valueOf(loan.getTermMonths()))
+				.divide(BigDecimal.valueOf(12), 2, java.math.RoundingMode.HALF_UP);
+		return loan.getRequestedAmount().add(interest);
 	}
 
 	private Long estimateLastLoanId() {

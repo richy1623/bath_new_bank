@@ -83,6 +83,17 @@ public class Account {
 		this.status = status;
 	}
 
+	// the account type made when staff approve a loan; its balance is what the
+	// customer owes. NEWACCOUNT can't open one.
+	static final String LOAN_TYPE = "Loan";
+
+	// money can only go into a Loan account, as a repayment (TRANSFER to its
+	// number, or DEPOSIT Loan); it can't send money, be withdrawn from or receive
+	// a loan payout, so the money owed can't be spent
+	public boolean isLoan() {
+		return LOAN_TYPE.equals(accountName);
+	}
+
 	// only Active accounts can deposit, withdraw or send a transfer
 	@JsonIgnore
 	public boolean isActive() {
@@ -112,6 +123,16 @@ public class Account {
 	void recordTransfer(BigDecimal amount, java.time.LocalDate date, String counterparty) {
 		balance = balance.add(amount);
 		transactions.add(new Transaction(amount, date, counterparty));
+	}
+
+	void recordDeposit(BigDecimal amount, java.time.LocalDate date) {
+		balance = balance.add(amount);
+		transactions.add(new Transaction(amount, date, "Deposit"));
+	}
+
+	void recordWithdrawal(BigDecimal amount, java.time.LocalDate date) {
+		balance = balance.subtract(amount);
+		transactions.add(new Transaction(amount.negate(), date, "Withdrawal"));
 	}
 
 	public Account(String accountName, double openingBalance, Customer customer) {

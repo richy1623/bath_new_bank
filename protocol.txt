@@ -33,7 +33,7 @@ Returns:  Checking Details...
           Log In Successful. What do you want to do?
 or, for staff (role STAFF in the file):
           Checking Details...
-          Log In Successful. Staff menu: SETSTATUS <AccountNumber> <Status>, MENU, LOGOUT
+          Log In Successful. Staff menu: PENDING, APPROVE <AccountNumber>, REJECT <AccountNumber>, PENDINGLOANS, APPROVELOAN <LoanId>, REJECTLOAN <LoanId>, SETSTATUS <AccountNumber> <Status>, MENU, LOGOUT
 or:       Checking Details...
           Log In Failed. Please try again.     (then "Enter Username" again)
 There is no limit on the number of attempts.
@@ -60,9 +60,79 @@ Returns SUCCESS, or FAIL: <reason>, one of:
   FAIL: Your details could not be saved, please try again later
 A customer typing SETSTATUS gets: FAIL: Only staff can change account statuses
 
+PENDING
+Staff only. Lists every InReview account (new accounts waiting for approval) on
+one line, sorted by account number, as <AccountNumber> | <Username> | <Type>.
+e.g. 00000101 | alice | Savings; 00000201 | bob | Investment
+Returns "No pending accounts" when there are none, or FAIL: Type PENDING if
+anything is typed after it.
+
+APPROVE <AccountNumber>
+e.g. APPROVE 00000101
+Staff only. Makes an InReview account Active, so the customer can use it.
+
+REJECT <AccountNumber>
+e.g. REJECT 00000101
+Staff only. Deletes an InReview account completely, from memory and from
+customers_database.txt. The customer keeps their login and other accounts, and
+can open that type again with NEWACCOUNT (the number may be given out again).
+Only empty accounts can be rejected: accounts saved before statuses existed
+load as InReview and may still hold money.
+
+APPROVE and REJECT save the change before SUCCESS is sent.
+They return SUCCESS, or FAIL: <reason>, one of:
+  FAIL: Type APPROVE <AccountNumber>, for example APPROVE 00000101
+        (or the same with REJECT)
+  FAIL: Account <AccountNumber> not found
+  FAIL: Account <AccountNumber> is <Status>. Only InReview accounts can be approved or rejected
+  FAIL: Account <AccountNumber> still has money in it, so it cannot be rejected   (REJECT only)
+  FAIL: Customer data could not be loaded, so changes cannot be saved right now
+  FAIL: Your details could not be saved, please try again later
+A customer typing PENDING, APPROVE or REJECT gets:
+  FAIL: Only staff can review new accounts
+
+PENDINGLOANS
+Staff only. Lists every Pending loan application (see APPLYLOAN) on one line,
+oldest first, as <LoanId> | <Username> | <Amount> | <Months> months | <AccountNumber>.
+e.g. 1 | alice | 500.00 | 12 months | 00000101; 2 | bob | 200.00 | 6 months | 00000201
+Returns "No pending loans" when there are none, or FAIL: Type PENDINGLOANS if
+anything is typed after it.
+
+APPROVELOAN <LoanId>
+e.g. APPROVELOAN 1
+Staff only. Approves a Pending loan and:
+  - opens a Loan account for the customer. Its balance is what they owe: the
+    amount plus 5% a year for the term (e.g. 500 over 12 months owes 525.00,
+    over 6 months 512.50). SHOWMYACCOUNTS and SHOWACCOUNTDETAILS list it.
+  - pays the amount borrowed into the account chosen at APPLYLOAN, as a
+    transaction: <amount> | <date> | Loan <LoanId>
+The chosen account must still exist and be Active, otherwise the loan stays
+Pending and the reply is one of:
+  FAIL: Loan <LoanId> can't be paid into account <AccountNumber>, because it is <Status>. Make it Active or reject the loan
+  FAIL: Loan <LoanId> can't be paid into account <AccountNumber>, because it no longer exists. Reject the loan instead
+  FAIL: <Username> cannot open any more accounts, so the Loan account can't be created
+Both customers_database.txt and loans_database.txt are saved before SUCCESS is
+sent; if either save fails, the approval, Loan account and payment are undone.
+
+REJECTLOAN <LoanId>
+e.g. REJECTLOAN 1
+Staff only. Rejects a Pending loan. The customer can apply again.
+
+APPROVELOAN and REJECTLOAN save the decision to loans_database.txt before
+SUCCESS is sent, and the customer sees it the next time they type MYLOANS.
+They return SUCCESS, or FAIL: <reason>, one of:
+  FAIL: Type APPROVELOAN <LoanId>, for example APPROVELOAN 1
+        (or the same with REJECTLOAN)
+  FAIL: Loan <LoanId> not found
+  FAIL: Loan <LoanId> is <Status>. Only Pending loans can be approved or rejected
+  FAIL: Loan data could not be loaded, so decisions cannot be saved right now
+  FAIL: Your details could not be saved, please try again later
+A customer typing PENDINGLOANS, APPROVELOAN or REJECTLOAN gets:
+  FAIL: Only staff can review loans
+
 MENU
 Staff only. Shows the staff menu again:
-  Staff menu: SETSTATUS <AccountNumber> <Status>, MENU, LOGOUT
+  Staff menu: PENDING, APPROVE <AccountNumber>, REJECT <AccountNumber>, PENDINGLOANS, APPROVELOAN <LoanId>, REJECTLOAN <LoanId>, SETSTATUS <AccountNumber> <Status>, MENU, LOGOUT
 A customer typing MENU gets: FAIL: Only staff can use the staff menu
 Staff typing anything not on the staff menu, including the customer commands
 below, get:
@@ -74,6 +144,8 @@ SHOWMYACCOUNTS
 Returns all of the customer's accounts and current balances on one line, separated by commas.
 e.g. Savings: 1000.0, Cheque: 250.0
 Closed accounts are left out. Use SHOWACCOUNTDETAILS to see them.
+Approved loans appear as Loan accounts, with the amount owed as the balance,
+e.g. Savings: 550.0, Loan: 525.0
 
 NEWACCOUNT <Type>
 e.g. NEWACCOUNT Savings
@@ -128,6 +200,12 @@ Account statuses:
 An account can only be closed when its balance is 0, and it cannot be reopened afterwards.
 Staff change statuses with SETSTATUS.
 Unlike SHOWMYACCOUNTS, this command also lists closed accounts.
+Loan accounts (opened when staff approve a loan) also show the loan's yearly
+interest rate and term:
+  Loan | 00000102 | Active | 525.0 | 5% a year | 12 months
+Loan accounts can only be repaid (see REPAYING A LOAN below): they can't send
+money, be withdrawn from or receive a loan payout, and NEWACCOUNT can't open one.
+A fully repaid Loan account is Closed, so SHOWMYACCOUNTS leaves it out.
 
 TRANSFER <FromType> <ReceivingAccountNumber> <Amount>
 e.g. TRANSFER Savings 00000301 25.50
@@ -137,6 +215,8 @@ The source account must be Active, and the receiving account must be Active or I
 Otherwise the reply is one of:
   FAIL: Your <Type> account is <Status>. Only Active accounts can send money
   FAIL: The receiving account cannot receive money
+  FAIL: Loan accounts can't be used to send money
+A transfer into a Loan account repays that loan (see REPAYING A LOAN below).
 Amounts must be positive plain decimal values with one or two decimal places, at most
 999999999999.99. Scientific notation and explicit plus signs are rejected.
 Returns SUCCESS only after both updated balances and both activity records are saved.
@@ -145,5 +225,108 @@ the receiver's activity records a positive amount and the sending account number
 Use SHOWACTIVITY <Type> to see the records.
 If saving fails, both balances and both histories are restored.
 Possible failure reasons include invalid parameters or amount, missing source or
-receiving account, selecting the same account as both source and destination, account
-status, insufficient funds, and a file-save error. The reply is FAIL: <reason>.
+receiving account, selecting the same account as both source and destination, inactive
+account, insufficient funds, and a file-save error. The reply is FAIL: <reason>.
+
+DEPOSIT <AccountType> <Amount>
+e.g. DEPOSIT Savings 50.00
+Requires login. Deposits cash into the customer's specified account and increases its balance.
+The account must be ACTIVE.
+Amounts must be positive plain decimal values with one or two decimal places, at most
+999999999999.99. Scientific notation and explicit plus signs are rejected.
+Returns SUCCESS: New balance is <balance> only after the updated balance and activity
+record (<amount> | <date> | Deposit) are saved to customers_database.txt.
+If saving fails, both the balance and transaction history are restored.
+Returns FAIL: <reason> on error, one of:
+  FAIL: No active customer session
+  FAIL: Type DEPOSIT <AccountType> <Amount>, for example DEPOSIT Savings 50.00
+  FAIL: Amount must be a positive number with at most 2 decimal places
+  FAIL: Amount must be between 0.01 and 999999999999.99
+  FAIL: Account <AccountType> not found
+  FAIL: Account must be Active
+DEPOSIT Loan <Amount> repays a loan with cash instead (see REPAYING A LOAN below).
+  FAIL: Customer data could not be loaded, so changes cannot be saved right now
+  FAIL: Your details could not be saved, please try again later
+
+WITHDRAW <AccountType> <Amount>
+e.g. WITHDRAW Savings 50.00
+Requires login. Withdraws cash from the customer's specified account and decreases its balance.
+The account must be ACTIVE.
+Amounts must be positive plain decimal values with one or two decimal places, at most
+999999999999.99. Scientific notation and explicit plus signs are rejected.
+The account must have at least the requested amount available (cannot go below 0).
+Returns SUCCESS: New balance is <balance> only after the updated balance and activity
+record (-<amount> | <date> | Withdrawal) are saved to customers_database.txt.
+If saving fails, both the balance and transaction history are restored.
+Returns FAIL: <reason> on error, one of:
+  FAIL: No active customer session
+  FAIL: Type WITHDRAW <AccountType> <Amount>, for example WITHDRAW Savings 50.00
+  FAIL: Amount must be a positive number with at most 2 decimal places
+  FAIL: Amount must be between 0.01 and 999999999999.99
+  FAIL: Account <AccountType> not found
+  FAIL: Loan accounts can't be used for withdrawals
+  FAIL: Account must be Active
+  FAIL: Not enough money
+  FAIL: Customer data could not be loaded, so changes cannot be saved right now
+  FAIL: Your details could not be saved, please try again later
+
+APPLYLOAN <Amount> <Months> <AccountType>
+e.g. APPLYLOAN 500 12 Savings
+Requires login (customers only). Applies for a loan of <Amount>, paid back over
+<Months>, to be paid into the customer's <AccountType> account.
+  Amount:  100.00 to 1000.00, a plain number with at most 2 decimal places
+  Months:  a whole number from 3 to 24
+  Account: one of the customer's own accounts (any capitalisation), and it must
+           be Active
+Every loan gets a fixed 5% interest rate. The application is saved to
+loans_database.txt with status Pending before SUCCESS is sent. Applying doesn't
+change any account; staff decide on the application later.
+Returns SUCCESS: Loan application <LoanId> is Pending, or FAIL: <reason>, one of:
+  FAIL: Type APPLYLOAN <Amount> <Months> <AccountType>, for example APPLYLOAN 500 12 Savings
+  FAIL: Amount must be a positive number with at most 2 decimal places
+  FAIL: Loan amount must be between 100.00 and 1000.00
+  FAIL: Term must be a whole number of months from 3 to 24
+  FAIL: Account <AccountType> not found
+  FAIL: Loans can't be paid into a Loan account
+  FAIL: Your <AccountType> account is <Status>. Loans can only be paid into an Active account
+  FAIL: Customer data could not be loaded, so changes cannot be saved right now
+  FAIL: Loan data could not be loaded, so applications cannot be saved right now
+  FAIL: Your details could not be saved, please try again later
+
+MYLOANS
+Requires login (customers only). Lists the customer's loan applications on one
+line, oldest first, as <LoanId> | <Amount> | <Months> months | <AccountNumber> | <Status>.
+Status is Pending, Approved, Repaid or Rejected.
+e.g. 1 | 500.00 | 12 months | 00000101 | Pending; 2 | 250.00 | 6 months | 00000101 | Approved
+Returns "No loan applications" when there are none, or FAIL: Type MYLOANS if
+anything is typed after it.
+
+REPAYING A LOAN
+Customers repay an approved loan into its Loan account, in either of two ways:
+  TRANSFER <FromType> <LoanAccountNumber> <Amount>
+    e.g. TRANSFER Savings 00000102 100
+    From one of their own Active accounts, which needs enough money.
+  DEPOSIT Loan <Amount>
+    e.g. DEPOSIT Loan 25
+    With cash. If they have more than one open Loan account, this repays the
+    oldest; use TRANSFER with the account number to choose one.
+The Loan account's balance (what is owed) goes down by the amount, and the
+loan's debt goes down with it. Both accounts record a transaction:
+  source account:  -<amount> | <date> | <LoanAccountNumber>
+  Loan account:    -<amount> | <date> | <SourceAccountNumber>, or Repayment for cash
+Paying off the last of it closes the Loan account and MYLOANS shows the loan as
+Repaid. Both customers_database.txt and loans_database.txt are saved before
+SUCCESS is sent; if either save fails, the repayment is undone.
+Returns one of:
+  SUCCESS: You now owe <amount> on loan <LoanId>
+  SUCCESS: Loan <LoanId> is fully repaid
+or FAIL: <reason>, including:
+  FAIL: You can only repay your own loans
+  FAIL: That is more than the <amount> owed on this loan
+  FAIL: This loan is already repaid
+  FAIL: This Loan account is <Status>, so it can't be repaid right now
+  FAIL: Not enough money
+  FAIL: Loan data could not be loaded, so repayments cannot be saved right now
+  FAIL: Your details could not be saved, please try again later
+WITHDRAW from a Loan account is always refused:
+  FAIL: Loan accounts can't be used for withdrawals
