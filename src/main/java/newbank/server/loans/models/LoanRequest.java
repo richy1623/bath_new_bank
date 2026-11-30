@@ -18,6 +18,7 @@ public class LoanRequest {
 	// created without them
 	private Integer termMonths;
 	private String accountNumber;
+	private String loanAccountNumber;
 
 	// New Loan Request
 	public LoanRequest(Long loanRequestId, Customer customer, BigDecimal requestedAmount, BigDecimal currentDebt,
@@ -99,6 +100,17 @@ public class LoanRequest {
 		this.accountNumber = accountNumber;
 	}
 
+	public String getLoanAccountNumber() {
+		return loanAccountNumber;
+	}
+
+	// links an approved loan to its Loan account and sets what is owed (the
+	// amount plus interest)
+	public void startLoan(BigDecimal amountOwed, String loanAccountNumber) {
+		this.currentDebt = Money.of(amountOwed);
+		this.loanAccountNumber = loanAccountNumber;
+	}
+
 	public void approve() {
 		this.approved = true;
 		this.pending = false;
@@ -112,12 +124,23 @@ public class LoanRequest {
 		this.active = false;
 	}
 
-	// puts a decision back to Pending; only used when the decision couldn't be
-	// saved
+	// puts a decision back to Pending, owing nothing extra and with no Loan
+	// account; only used when the decision couldn't be saved
 	public void undoDecision() {
 		this.approved = false;
 		this.pending = true;
 		this.active = false;
+		this.currentDebt = requestedAmount;
+		this.loanAccountNumber = null;
+	}
+
+	// takes back a payment made by LoanService.makePayment(): the debt goes back
+	// up and the loan is active again. Only used when the payment couldn't be
+	// saved.
+	public void undoPayment(LoanPayment payment) {
+		this.loanPayments.remove(payment);
+		this.currentDebt = currentDebt.add(payment.getAmount());
+		this.active = true;
 	}
 
 	public void reduceDebt(BigDecimal amount) {

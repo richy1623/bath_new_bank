@@ -22,12 +22,15 @@ import newbank.server.loans.models.LoanRequest;
  * (loans_database.txt, next to customers_database.txt).
  *
  * File format: one loan per line
- * id,username,amount,currentDebt,interestRate,termMonths,accountNumber,status
- * e.g. 1,alice,500.00,500.00,0.05,12,00000101,PENDING
+ * id,username,amount,currentDebt,interestRate,termMonths,accountNumber,status,loanAccountNumber
+ * e.g. 1,alice,500.00,500.00,0.05,12,00000101,PENDING,
+ * 1,alice,500.00,525.00,0.05,12,00000101,APPROVED,00000102
  *
- * The status is PENDING, APPROVED or REJECTED. An approved loan is active until
- * its debt is paid off. Loan payments are not saved yet, because the server has
- * no command to make one.
+ * The status is PENDING, APPROVED, REPAID or REJECTED. An approved loan is
+ * active until its debt is paid off, and is then saved as REPAID.
+ * loanAccountNumber is the Loan account made on approval (empty until then);
+ * lines saved before it existed have only 8 fields. Loan payments are not saved
+ * yet, because the server has no command to make one.
  *
  * Like CustomerDatabase, both methods throw IOException when something goes
  * wrong, and saving writes a temporary file first and then swaps it in.
@@ -44,12 +47,16 @@ public class LoanDatabase {
 		return new File(fileName).exists();
 	}
 
-	// Pending, Approved or Rejected, as customers see it (saved in capitals)
+	// Pending, Approved, Repaid or Rejected, as customers see it (saved in
+	// capitals). Repaid is an approved loan whose debt has been paid off.
 	public static String status(LoanRequest loan) {
 		if (loan.isPending()) {
 			return "Pending";
 		}
-		return loan.isApproved() ? "Approved" : "Rejected";
+		if (!loan.isApproved()) {
+			return "Rejected";
+		}
+		return loan.isActive() ? "Approved" : "Repaid";
 	}
 
 	// loanCustomers: each username and the loan code's Customer that holds their
@@ -68,7 +75,8 @@ public class LoanDatabase {
 								+ loan.getRequestedAmount().toPlainString() + ","
 								+ loan.getCurrentDebt().toPlainString() + "," + loan.getInterestRate().toPlainString()
 								+ "," + loan.getTermMonths() + "," + loan.getAccountNumber() + ","
-								+ status(loan).toUpperCase());
+								+ status(loan).toUpperCase() + ","
+								+ (loan.getLoanAccountNumber() == null ? "" : loan.getLoanAccountNumber()));
 						file.newLine();
 					}
 				}
@@ -96,8 +104,8 @@ public class LoanDatabase {
 				}
 				try {
 					String[] fields = line.split(",", -1);
-					if (fields.length != 8) {
-						throw new IllegalArgumentException("it should have 8 fields");
+					if (fields.length != 8 && fields.length != 9) {
+						throw new IllegalArgumentException("it should have 9 fields");
 					}
 					long id = Long.parseLong(fields[0]);
 					if (id <= 0 || !ids.add(id)) {
@@ -118,14 +126,26 @@ public class LoanDatabase {
 						throw new IllegalArgumentException("the account number must contain only digits");
 					}
 					boolean pending = fields[7].equals("PENDING");
-					boolean approved = fields[7].equals("APPROVED");
+					boolean repaid = fields[7].equals("REPAID");
+					boolean approved = fields[7].equals("APPROVED") || repaid;
 					if (!pending && !approved && !fields[7].equals("REJECTED")) {
 						throw new IllegalArgumentException("unknown status " + fields[7]);
+					}
+					if (repaid && debt.signum() != 0) {
+						throw new IllegalArgumentException("a repaid loan must owe 0");
+					}
+					String loanAccount = fields.length == 9 && !fields[8].isEmpty() ? fields[8] : null;
+					if (loanAccount != null && (!approved || !loanAccount.matches("[0-9]+"))) {
+						throw new IllegalArgumentException(
+								"only an approved loan has a Loan account, and its number must contain only digits");
 					}
 					boolean active = approved && debt.signum() > 0;
 					LoanRequest loan = new LoanRequest(id, owner, amount, debt, rate, active, approved, pending,
 							new ArrayList<>());
 					loan.setApplicationDetails(term, fields[6]);
+					if (loanAccount != null) {
+						loan.startLoan(debt, loanAccount);
+					}
 					owners.add(owner);
 					loans.add(loan);
 				} catch (IllegalArgumentException e) {

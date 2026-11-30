@@ -527,8 +527,26 @@ public class NewBank {
 			}
 			result += account.getAccountName() + " | " + account.getAccountNumber() + " | " + account.getStatus()
 					+ " | " + Account.format(account.balanceAmount());
+			if (account.isLoan()) {
+				result += loanTerms(customerID.getKey(), account.getAccountNumber());
+			}
 		}
 		return result;
+	}
+
+	// " | <rate>% a year | <Months> months" for a Loan account, from the loan it
+	// was opened for (the rate and term are kept with the loan, in the loans file)
+	private String loanTerms(String userName, String loanAccountNumber) {
+		newbank.server.loans.models.Customer loanCustomer = loanCustomers.get(userName);
+		if (loanCustomer != null) {
+			for (LoanRequest loan : loanCustomer.getLoanRequests()) {
+				if (loanAccountNumber.equals(loan.getLoanAccountNumber())) {
+					return " | " + loan.getInterestRate().movePointRight(2).stripTrailingZeros().toPlainString()
+							+ "% a year | " + loan.getTermMonths() + " months";
+				}
+			}
+		}
+		return "";
 	}
 
 	private String validateAmount(String value) {
@@ -548,7 +566,7 @@ public class NewBank {
 	}
 
 	// APPLYLOAN <Amount> <Months> <AccountType>: saves a Pending loan application.
-	// Approving it doesn't pay the money in yet; the account is only recorded.
+	// The account is where the money is paid in when staff approve it.
 	private String applyLoan(CustomerID customerID, String[] parts) {
 		if (parts.length != 4) {
 			return "FAIL: Type APPLYLOAN <Amount> <Months> <AccountType>, for example APPLYLOAN 500 12 Savings";
@@ -568,6 +586,9 @@ public class NewBank {
 		Account account = customers.get(customerID.getKey()).getAccount(parts[3]);
 		if (account == null) {
 			return "FAIL: Account " + parts[3] + " not found";
+		}
+		if (account.isLoan()) {
+			return "FAIL: Loans can't be paid into a Loan account";
 		}
 		if (!account.isActive()) {
 			return "FAIL: Your " + account.getAccountName() + " account is " + account.getStatus()
@@ -617,8 +638,8 @@ public class NewBank {
 
 	// APPROVELOAN <LoanId> and REJECTLOAN <LoanId>, staff only: decide on a
 	// Pending loan through LoanService (studyCredit() approves, rejectLoan()
-	// rejects). Only the status changes; approving doesn't pay the money in yet.
-	// The customer sees the decision in MYLOANS.
+	// rejects). Approving also opens a Loan account and pays the money in (see
+	// approveLoan). The customer sees the decision in MYLOANS.
 	private String reviewLoan(String[] parts) {
 		String command = parts[0];
 		if (parts.length != 2) {
@@ -638,16 +659,90 @@ public class NewBank {
 			return "FAIL: Loan data could not be loaded, so decisions cannot be saved right now";
 		}
 		if ("APPROVELOAN".equals(command)) {
-			loanService.studyCredit(loan.getLoanRequestId());
-		} else {
-			loanService.rejectLoan(loan.getLoanRequestId());
+			return approveLoan(loan);
 		}
+		loanService.rejectLoan(loan.getLoanRequestId());
 		try {
 			loanDatabase.save(loanCustomers);
 		} catch (IOException e) {
 			// put it back to Pending, so staff are never told it's saved when it isn't
 			loan.undoDecision();
 			System.out.println("ERROR: could not save loans: " + e.getMessage());
+			return "FAIL: Your details could not be saved, please try again later";
+		}
+		return "SUCCESS";
+	}
+
+	// APPROVELOAN for a Pending loan:
+	// 1. the payout account chosen at APPLYLOAN must still exist and be Active
+	// 2. the loan is approved and a Loan account is opened for the customer, with
+	// the amount owed (amount plus interest, LoanService.amountOwed()) as its
+	// balance; the loans file links the loan to it, and keeps its rate and term
+	// 3. the amount borrowed is paid into the payout account as a transaction
+	// Both files are saved. If either save fails, all of it is undone, so staff
+	// are never told it worked when it didn't.
+	private String approveLoan(LoanRequest loan) {
+		String id = String.valueOf(loan.getLoanRequestId());
+		String userName = null;
+		for (Map.Entry<String, newbank.server.loans.models.Customer> entry : loanCustomers.entrySet()) {
+			if (entry.getValue() == loan.getCustomer()) {
+				userName = entry.getKey();
+			}
+		}
+		Customer customer = customers.get(userName);
+		Account payout = null;
+		for (Account a : customer.getAccounts()) {
+			if (a.getAccountNumber().equals(loan.getAccountNumber())) {
+				payout = a;
+			}
+		}
+		if (payout == null) {
+			return "FAIL: Loan " + id + " can't be paid into account " + loan.getAccountNumber()
+					+ ", because it no longer exists. Reject the loan instead";
+		}
+		if (!payout.isActive()) {
+			return "FAIL: Loan " + id + " can't be paid into account " + loan.getAccountNumber() + ", because it is "
+					+ payout.getStatus() + ". Make it Active or reject the loan";
+		}
+		if (customer.getAccounts().size() >= MAX_ACCOUNTS) {
+			return "FAIL: " + userName + " cannot open any more accounts, so the Loan account can't be created";
+		}
+		if (!canSave) {
+			return "FAIL: Customer data could not be loaded, so changes cannot be saved right now";
+		}
+		BigDecimal payoutBefore = payout.balanceAmount();
+		int payoutCountBefore = payout.getTransactions().size();
+		LocalDate date = LocalDate.now(clock);
+
+		loanService.studyCredit(loan.getLoanRequestId());
+		BigDecimal owed = loanService.amountOwed(loan);
+		Account loanAccount = new Account(Account.LOAN_TYPE, owed);
+		loanAccount.addTransaction(new Transaction(owed, date, "Loan " + id));
+		customer.addAccount(loanAccount);
+		loan.startLoan(owed, loanAccount.getAccountNumber());
+		payout.recordTransfer(loan.getRequestedAmount(), date, "Loan " + id);
+
+		Account payoutAccount = payout;
+		Runnable undo = () -> {
+			customer.getAccounts().remove(loanAccount);
+			payoutAccount.restore(payoutBefore, payoutCountBefore);
+			loan.undoDecision();
+		};
+		String saveError = saveCustomers();
+		if (saveError != null) {
+			undo.run();
+			return saveError;
+		}
+		try {
+			loanDatabase.save(loanCustomers);
+		} catch (IOException e) {
+			undo.run();
+			System.out.println("ERROR: could not save loans: " + e.getMessage());
+			// the customers file already has the Loan account, so save it again without
+			if (saveCustomers() != null) {
+				System.out.println("ERROR: customers_database.txt still has the Loan account and payment for loan " + id
+						+ ", but the loan is Pending in loans_database.txt");
+			}
 			return "FAIL: Your details could not be saved, please try again later";
 		}
 		return "SUCCESS";
@@ -688,6 +783,12 @@ public class NewBank {
 		if (account == null) {
 			return "FAIL: Account " + parts[1] + " not found";
 		}
+		if (account.isLoan()) {
+			// DEPOSIT Loan <Amount> repays with cash; it uses the oldest open Loan
+			// account (TRANSFER to a Loan account's number picks a specific one)
+			String repaymentError = checkRepayment(account, amount);
+			return repaymentError != null ? repaymentError : repayLoan(account, amount, null);
+		}
 		if (account.getStatus() != Account.Status.ACTIVE) {
 			return "FAIL: Account must be Active";
 		}
@@ -719,6 +820,9 @@ public class NewBank {
 		Account account = customer.getAccount(parts[1]);
 		if (account == null) {
 			return "FAIL: Account " + parts[1] + " not found";
+		}
+		if (account.isLoan()) {
+			return "FAIL: Loan accounts can't be used for withdrawals";
 		}
 		if (account.getStatus() != Account.Status.ACTIVE) {
 			return "FAIL: Account must be Active";
@@ -771,15 +875,30 @@ public class NewBank {
 		if (from == to) {
 			return "FAIL: Source and receiving accounts must be different";
 		}
+		if (from.isLoan()) {
+			return "FAIL: Loan accounts can't be used to send money";
+		}
+		// a transfer into a Loan account is a repayment, and only its owner can make it
+		if (to.isLoan() && receiver != payer) {
+			return "FAIL: You can only repay your own loans";
+		}
 		if (!from.isActive()) {
 			return "FAIL: Your " + from.getAccountName() + " account is " + from.getStatus()
 					+ ". Only Active accounts can send money";
 		}
-		if (!to.canReceiveTransfer()) {
+		if (to.isLoan()) {
+			String repaymentError = checkRepayment(to, amount);
+			if (repaymentError != null) {
+				return repaymentError;
+			}
+		} else if (!to.canReceiveTransfer()) {
 			return "FAIL: The receiving account cannot receive money";
 		}
 		if (from.balanceAmount().compareTo(amount) < 0) {
 			return "FAIL: Not enough money";
+		}
+		if (to.isLoan()) {
+			return repayLoan(to, amount, from);
 		}
 		if (!canSave) {
 			return "FAIL: Customer data could not be loaded, so changes cannot be saved right now";
@@ -798,6 +917,111 @@ public class NewBank {
 			return error;
 		}
 		return "SUCCESS";
+	}
+
+	// the loan a Loan account was opened for, or null
+	private LoanRequest loanForAccount(String loanAccountNumber) {
+		for (newbank.server.loans.models.Customer loanCustomer : loanCustomerList) {
+			for (LoanRequest loan : loanCustomer.getLoanRequests()) {
+				if (loanAccountNumber.equals(loan.getLoanAccountNumber())) {
+					return loan;
+				}
+			}
+		}
+		return null;
+	}
+
+	// checks a repayment into a Loan account before anything changes; null if it
+	// can go ahead. Paying more than is owed is refused.
+	private String checkRepayment(Account loanAccount, BigDecimal amount) {
+		if (loanAccount.getStatus() == Account.Status.CLOSED) {
+			return "FAIL: This loan is already repaid";
+		}
+		if (!loanAccount.isActive()) {
+			return "FAIL: This Loan account is " + loanAccount.getStatus() + ", so it can't be repaid right now";
+		}
+		LoanRequest loan = loanForAccount(loanAccount.getAccountNumber());
+		if (loan == null) {
+			return "FAIL: No loan was found for Loan account " + loanAccount.getAccountNumber();
+		}
+		if (amount.compareTo(loanAccount.balanceAmount()) > 0) {
+			return "FAIL: That is more than the " + Account.format(loanAccount.balanceAmount()) + " owed on this loan";
+		}
+		if (!canSave) {
+			return "FAIL: Customer data could not be loaded, so changes cannot be saved right now";
+		}
+		if (!canSaveLoans) {
+			return "FAIL: Loan data could not be loaded, so repayments cannot be saved right now";
+		}
+		return null;
+	}
+
+	// repays <amount> of the loan behind a Loan account, from another account
+	// (TRANSFER) or with cash (DEPOSIT, source is null). Call checkRepayment first.
+	// 1. LoanService.makePayment() reduces the loan's debt and records the
+	// payment; it closes the loan when nothing is owed
+	// 2. the money leaves the source account, and the Loan account's balance (what
+	// is owed) goes down by the same amount, both recorded as transactions
+	// 3. a Loan account that reaches 0 is Closed, and MYLOANS shows the loan as
+	// Repaid
+	// Both files are saved, but if either save fails, all of it is undone.
+	private String repayLoan(Account loanAccount, BigDecimal amount, Account source) {
+		LoanRequest loan = loanForAccount(loanAccount.getAccountNumber());
+		BigDecimal loanBalanceBefore = loanAccount.balanceAmount();
+		int loanCountBefore = loanAccount.getTransactions().size();
+		Account.Status loanStatusBefore = loanAccount.getStatus();
+		BigDecimal sourceBefore = source == null ? null : source.balanceAmount();
+		int sourceCountBefore = source == null ? 0 : source.getTransactions().size();
+		LocalDate date = LocalDate.now(clock);
+
+		// makePayment takes the money from one of the loan code's own accounts, so
+		// it is given one holding exactly the amount being paid
+		newbank.server.loans.models.LoanPayment payment;
+		try {
+			payment = loanService.makePayment(loan.getLoanRequestId(), amount,
+					new newbank.server.loans.models.Account(null, loan.getCustomer(), amount));
+		} catch (IllegalArgumentException e) {
+			// e.g. the loans file and the Loan account disagree about what is owed;
+			// nothing has changed yet
+			return "FAIL: " + e.getMessage();
+		}
+		if (source != null) {
+			source.recordTransfer(amount.negate(), date, loanAccount.getAccountNumber());
+		}
+		loanAccount.recordTransfer(amount.negate(), date, source == null ? "Repayment" : source.getAccountNumber());
+		if (loanAccount.balanceAmount().signum() == 0) {
+			loanAccount.setStatus(Account.Status.CLOSED);
+		}
+
+		Runnable undo = () -> {
+			loan.undoPayment(payment);
+			loanAccount.restore(loanBalanceBefore, loanCountBefore);
+			loanAccount.restoreStatus(loanStatusBefore);
+			if (source != null) {
+				source.restore(sourceBefore, sourceCountBefore);
+			}
+		};
+		String saveError = saveCustomers();
+		if (saveError != null) {
+			undo.run();
+			return saveError;
+		}
+		try {
+			loanDatabase.save(loanCustomers);
+		} catch (IOException e) {
+			undo.run();
+			System.out.println("ERROR: could not save loans: " + e.getMessage());
+			if (saveCustomers() != null) {
+				System.out.println("ERROR: customers_database.txt still has the repayment for loan "
+						+ loan.getLoanRequestId() + ", but loans_database.txt does not");
+			}
+			return "FAIL: Your details could not be saved, please try again later";
+		}
+		if (loanAccount.getStatus() == Account.Status.CLOSED) {
+			return "SUCCESS: Loan " + loan.getLoanRequestId() + " is fully repaid";
+		}
+		return "SUCCESS: You now owe " + Account.format(loanAccount.balanceAmount()) + " on loan "
+				+ loan.getLoanRequestId();
 	}
 
 	private boolean containsFileSeparator(String value) {

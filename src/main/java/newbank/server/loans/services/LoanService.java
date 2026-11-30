@@ -186,6 +186,17 @@ public class LoanService implements LoanPaymentOperation, CustomerLoanOperations
 		loan.reject();
 	}
 
+	// what the customer owes over the whole term: the amount plus simple interest,
+	// with the rate as a yearly rate. e.g. 500 at 0.05 for 12 months = 525.00, for
+	// 6 months = 512.50. Rounded to the nearest penny.
+	@Override
+	public BigDecimal amountOwed(LoanRequest loan) {
+		BigDecimal interest = loan.getRequestedAmount().multiply(loan.getInterestRate())
+				.multiply(BigDecimal.valueOf(loan.getTermMonths()))
+				.divide(BigDecimal.valueOf(12), 2, java.math.RoundingMode.HALF_UP);
+		return loan.getRequestedAmount().add(interest);
+	}
+
 	private Long estimateLastLoanId() {
 		Long lastId = 0l;
 		for (Customer customer : customers) {

@@ -104,15 +104,10 @@ class StaffLoanReviewTest {
 		assertEquals("1 | 500.00 | 12 months | 00000101 | Approved; 3 | 100.00 | 3 months | 00000101 | Rejected",
 				restart().processRequest(alice, "MYLOANS"));
 		String saved = Files.readString(loansFile());
-		assertTrue(saved.contains("1,alice,500.00,500.00,0.05,12,00000101,APPROVED"));
-		assertTrue(saved.contains("3,alice,100.00,100.00,0.05,3,00000101,REJECTED"));
-	}
-
-	@Test
-	void approvingDoesNotPayTheMoneyInYet() throws IOException {
-		NewBank bank = bank();
-		bank.processRequest(staff, "APPROVELOAN 1");
-		assertEquals("Savings: 50.0", bank.processRequest(alice, "SHOWMYACCOUNTS"));
+		// approving opens Loan account 00000102 and owes 5% a year (see
+		// LoanAccountTest)
+		assertTrue(saved.contains("1,alice,500.00,525.00,0.05,12,00000101,APPROVED,00000102"));
+		assertTrue(saved.contains("3,alice,100.00,100.00,0.05,3,00000101,REJECTED,"));
 	}
 
 	@Test

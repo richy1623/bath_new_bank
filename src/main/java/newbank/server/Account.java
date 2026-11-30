@@ -80,6 +80,17 @@ public class Account {
 		this.status = status;
 	}
 
+	// the account type made when staff approve a loan; its balance is what the
+	// customer owes. NEWACCOUNT can't open one.
+	static final String LOAN_TYPE = "Loan";
+
+	// money can only go into a Loan account, as a repayment (TRANSFER to its
+	// number, or DEPOSIT Loan); it can't send money, be withdrawn from or receive
+	// a loan payout, so the money owed can't be spent
+	public boolean isLoan() {
+		return LOAN_TYPE.equals(accountName);
+	}
+
 	// only Active accounts can deposit, withdraw or send a transfer
 	public boolean isActive() {
 		return status == Status.ACTIVE;

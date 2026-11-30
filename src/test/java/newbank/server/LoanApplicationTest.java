@@ -53,7 +53,8 @@ class LoanApplicationTest {
 		NewBank bank = bank();
 		assertEquals("SUCCESS: Loan application 1 is Pending", bank.processRequest(alice, "APPLYLOAN 500 12 Savings"));
 		assertEquals("1 | 500.00 | 12 months | 00000101 | Pending", bank.processRequest(alice, "MYLOANS"));
-		assertEquals("1,alice,500.00,500.00,0.05,12,00000101,PENDING", Files.readString(loansFile()).trim());
+		// the last field (the Loan account) stays empty until the loan is approved
+		assertEquals("1,alice,500.00,500.00,0.05,12,00000101,PENDING,", Files.readString(loansFile()).trim());
 	}
 
 	@Test

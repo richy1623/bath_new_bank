@@ -11,4 +11,5 @@ public interface CustomerLoanOperations {
 			String accountNumber);
 	Boolean studyCredit(Long loanRequestId);
 	void rejectLoan(Long loanRequestId);
+	BigDecimal amountOwed(LoanRequest loan);
 }

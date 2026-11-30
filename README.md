@@ -46,7 +46,9 @@ bath_new_bank/
 │       ├── AccountNumberTest.java
 │       ├── AccountDisplayAndNumberingTest.java
 │       ├── DepositTest.java
+│       ├── LoanAccountTest.java
 │       ├── LoanApplicationTest.java
+│       ├── LoanRepaymentTest.java
 │       ├── AccountStatusTest.java
 │       ├── ApproveAccountsTest.java
 │       ├── StaffLoanReviewTest.java
@@ -140,9 +142,11 @@ java -jar target/newbank-client.jar
 | `DepositTest` | Deposits increase balance and return the updated balance, record activity, reject inactive/closed accounts, invalid amounts and missing accounts, roll back on save failure, and serialize concurrent deposits. |
 | `AccountStatusTest` | All four statuses survive a restart, new accounts start InReview, which statuses can send and receive, only empty accounts can be closed, closed accounts cannot be reopened, and a closed type can be opened again as a new account. |
 | `ApproveAccountsTest` | New accounts appear in `PENDING`, `APPROVE` makes them Active and usable, `REJECT` deletes them but keeps the customer, accounts with money can't be rejected, only InReview accounts can be reviewed, a failed save changes nothing, and customers can't use these commands. |
-| `StaffLoanReviewTest` | `PENDINGLOANS` lists only Pending loans, `APPROVELOAN` and `REJECTLOAN` change the status the customer sees in `MYLOANS`, decisions survive a restart, approving pays nothing in, only Pending loans can be decided, a failed save leaves the loan Pending, and customers can't use these commands. |
+| `StaffLoanReviewTest` | `PENDINGLOANS` lists only Pending loans, `APPROVELOAN` and `REJECTLOAN` change the status the customer sees in `MYLOANS`, decisions survive a restart, only Pending loans can be decided, a failed save leaves the loan Pending, and customers can't use these commands. |
 | `StaffTest` | The default staff user, roles in the file, the staff menu at login and from `MENU`, `SETSTATUS` (every `FAIL` reason, saving, restarts), and that staff and customers can only use their own commands. |
 | `TransferTest` | Transfers update both balances and histories, invalid amounts and accounts change nothing, a failed save is fully rolled back, and concurrent transfers cannot overdraw. |
+| `LoanAccountTest` | Approving opens a Loan account owing the amount plus 5% a year, pays the amount into the chosen account as a transaction, shows the rate and term in `SHOWACCOUNTDETAILS`, survives a restart, needs the chosen account to still be Active, stops Loan accounts sending money or being withdrawn from, and undoes everything if either file can't be saved. |
+| `LoanRepaymentTest` | `TRANSFER` and `DEPOSIT Loan` repay a loan and record transactions on both accounts, the last payment closes the Loan account and shows the loan as Repaid, overpaying, repaying someone else's loan and paying a repaid loan are refused, it all survives a restart, a failed save in either file undoes the repayment, and the full apply, approve, repay cycle. |
 | `LoanApplicationTest` | `APPLYLOAN` saves a Pending application that survives a restart, the amount and term limits, the account must be the customer's own and Active, `MYLOANS` shows only the customer's own loans with their status, a failed save keeps nothing, and a damaged loans file is never overwritten. |
 | `WithdrawalTest` | Withdrawals decrease balance and return the updated balance, record negative activity, reject inactive/closed/in-review accounts, insufficient funds and invalid inputs, roll back on save failure, and prevent concurrent overdrafts. |
 
@@ -294,7 +298,7 @@ Everything is plain text over TCP, one message per line. After the username and 
 | `SHOWMYACCOUNTS` | `SHOWMYACCOUNTS` | One line of accounts and balances, e.g. `Savings: 1000.0, Cheque: 250.0`, or `No accounts`. Closed accounts are left out. | Yes |
 | `NEWACCOUNT <Type>` | `NEWACCOUNT Savings` | `SUCCESS`, or `FAIL: <reason>`. Opening balance is always 0 and the status is InReview. Types: Savings, Cheque, Investment. | Yes |
 | `SHOWACTIVITY <AccountType>` | `SHOWACTIVITY Savings` | One line of transactions, e.g. `100.0 \| 2026-11-17 \| Bhagy; -20.0 \| 2026-11-18 \| Shop`, or `No transactions` / `FAIL: <reason>` | Yes |
-| `SHOWACCOUNTDETAILS` | `SHOWACCOUNTDETAILS` | Account type, number, status and balance, separated by semicolons | Yes |
+| `SHOWACCOUNTDETAILS` | `SHOWACCOUNTDETAILS` | Account type, number, status and balance, separated by semicolons; Loan accounts add their rate and term | Yes |
 | `TRANSFER <FromType> <ReceivingAccountNumber> <Amount>` | `TRANSFER Savings 00000301 25.50` | `SUCCESS` or `FAIL: <reason>` | Yes |
 | `DEPOSIT <AccountType> <Amount>` | `DEPOSIT Savings 50.00` | `SUCCESS: New balance is <balance>` or `FAIL: <reason>` | Yes |
 | `WITHDRAW <AccountType> <Amount>` | `WITHDRAW Savings 50.00` | `SUCCESS: New balance is <balance>` or `FAIL: <reason>` | Yes |
@@ -390,10 +394,10 @@ SUCCESS: Loan application 1 is Pending
 ```
 
 - **Limits:** £100.00 to £1,000.00, over 3 to 24 whole months. The money goes into one of the customer's own accounts, which must be Active. Every loan gets a fixed 5% interest rate for now, saved with the loan. The limits are constants at the top of `NewBank` (`MIN_LOAN`, `MAX_LOAN`, `MIN_LOAN_MONTHS`, `MAX_LOAN_MONTHS`, `LOAN_INTEREST_RATE`).
-- **Pending until staff decide:** applying doesn't change any account. `MYLOANS` shows each application's status: Pending, Approved or Rejected.
+- **Pending until staff decide:** applying doesn't change any account. `MYLOANS` shows each application's status: Pending, Approved, Repaid or Rejected.
 - **The loan code:** applications are created by `LoanService.newLoanRequest()` from the `loans` package, which now also records the term and the payout account number in `LoanRequest`. That package has its own `Customer` class, so `NewBank` keeps a matching loans `Customer` for each bank customer who applies, by username.
 - **Loan IDs** count up across all customers: 1, 2, 3, and so on. They come from `LoanService`, which counts the loans so far. That's safe because loans are never deleted.
-- **Staff decide:** `PENDINGLOANS` lists every Pending application, and `APPROVELOAN <LoanId>` or `REJECTLOAN <LoanId>` decides one. They go through `LoanService.studyCredit()` (approve) and `LoanService.rejectLoan()` (reject), and only work on Pending loans. Only the status changes: approving doesn't pay the money in yet. The decision is saved before `SUCCESS` is sent, and if saving fails, the loan goes back to Pending (`LoanRequest.undoDecision()`). The customer sees it the next time they type `MYLOANS`:
+- **Staff decide:** `PENDINGLOANS` lists every Pending application, and `APPROVELOAN <LoanId>` or `REJECTLOAN <LoanId>` decides one. They go through `LoanService.studyCredit()` (approve) and `LoanService.rejectLoan()` (reject), and only work on Pending loans. Approving also opens a Loan account and pays the money in (see below). The decision is saved before `SUCCESS` is sent, and if saving fails, the loan goes back to Pending (`LoanRequest.undoDecision()`). The customer sees it the next time they type `MYLOANS`:
 
   ```text
   > PENDINGLOANS
@@ -407,13 +411,49 @@ SUCCESS: Loan application 1 is Pending
 **Saved in `loans_database.txt`,** next to `customers_database.txt`, one loan per line:
 
 ```text
-id,username,amount,currentDebt,interestRate,termMonths,accountNumber,status
-1,alice,500.00,500.00,0.05,12,00000101,PENDING
+id,username,amount,currentDebt,interestRate,termMonths,accountNumber,status,loanAccountNumber
+1,alice,500.00,500.00,0.05,12,00000101,PENDING,
+2,alice,500.00,525.00,0.05,12,00000101,APPROVED,00000102
 ```
 
-The status is `PENDING`, `APPROVED` or `REJECTED`. The file is git-ignored and only created when the first customer applies. It works like the customers file: it's rewritten through a temporary file, an application is only reported as saved once the save has worked, and a file that can't be loaded is never overwritten. In that case customers can still bank, but `APPLYLOAN` replies `FAIL: Loan data could not be loaded...` until the file is fixed or removed. Loan payments aren't saved yet, because there's no command to make one.
+The status is `PENDING`, `APPROVED`, `REPAID` or `REJECTED`. The last field is the Loan account opened on approval, and stays empty until then. Lines saved before Loan accounts existed have only 8 fields and still load. The file is git-ignored and only created when the first customer applies. It works like the customers file: it's rewritten through a temporary file, an application is only reported as saved once the save has worked, and a file that can't be loaded is never overwritten. In that case customers can still bank, but `APPLYLOAN` replies `FAIL: Loan data could not be loaded...` until the file is fixed or removed. Individual `LoanPayment` records aren't saved: each repayment is kept as transactions on the two accounts, and the loan's current debt is saved.
 
-The code is in `NewBank.applyLoan()`, `NewBank.myLoans()`, `NewBank.pendingLoans()`, `NewBank.reviewLoan()` and `LoanDatabase`.
+**A Loan account is opened on approval.** `APPROVELOAN` does three things:
+
+1. Checks that the account chosen at `APPLYLOAN` still exists and is Active. If not, the loan stays Pending, and staff can make the account Active or reject the loan.
+2. Opens a `Loan` account for the customer. Its balance is what they owe: the amount plus 5% a year for the term, from `LoanService.amountOwed()`. For example, £500 over 12 months owes £525.00, and over 6 months £512.50. The loan's current debt is set to the same figure. The rate and term stay with the loan in `loans_database.txt`, which links the loan to the account by number, and `SHOWACCOUNTDETAILS` shows them.
+3. Pays the amount borrowed into the chosen account as a transaction, `<amount> | <date> | Loan <LoanId>`.
+
+```text
+> SHOWMYACCOUNTS
+Savings: 550.0, Loan: 525.0
+> SHOWACCOUNTDETAILS
+Savings | 00000101 | Active | 550.0; Loan | 00000102 | Active | 525.0 | 5% a year | 12 months
+```
+
+- **The money owed can't be spent:** a Loan account can't send money (`TRANSFER Loan ...`), be withdrawn from or receive a loan payout, and `NEWACCOUNT Loan` is refused as before. Money can only go in, as a repayment.
+- **One per loan:** each approved loan gets its own Loan account, with its own number. Like other accounts, Loan accounts count towards the 99-account limit.
+- **Both files or neither:** the customers file (the Loan account and the payment) and the loans file (the approval and the link) are both saved before `SUCCESS` is sent. If either save fails, the approval, the Loan account and the payment are all undone, and the customers file is saved again without them.
+
+**Repaying a loan** completes the cycle. Customers pay into the Loan account:
+
+```text
+> TRANSFER Savings 00000102 100
+SUCCESS: You now owe 425.0 on loan 1
+> DEPOSIT Loan 425
+SUCCESS: Loan 1 is fully repaid
+> MYLOANS
+1 | 500.00 | 12 months | 00000101 | Repaid
+```
+
+- **Two ways to pay:** `TRANSFER <FromType> <LoanAccountNumber> <Amount>` from one of their own Active accounts, or `DEPOSIT Loan <Amount>` with cash. With more than one open loan, `DEPOSIT Loan` pays the oldest, and `TRANSFER` picks one by number. `WITHDRAW` from a Loan account is always refused.
+- **What changes:** the Loan account's balance and the loan's debt both go down by the amount. Both accounts record a transaction: the source shows `-<amount>` to the Loan account's number, and the Loan account shows `-<amount>` from the source account's number, or `Repayment` for cash.
+- **Through the loan code:** each repayment goes through `LoanService.makePayment()`, which reduces the debt, records a `LoanPayment` and closes the loan when nothing is owed. If saving fails, `LoanRequest.undoPayment()` takes it back.
+- **Paid off:** the last payment closes the Loan account, so it drops out of `SHOWMYACCOUNTS` (`SHOWACCOUNTDETAILS` still lists it as Closed). `MYLOANS` shows the loan as `Repaid`, and it's saved as `REPAID`.
+- **Rules:** only the loan's owner can repay it, paying more than is owed is refused, and a repaid loan can't be paid again.
+- **Both files or neither:** as with approval, both files are saved before `SUCCESS` is sent, and a failed save in either one undoes the repayment.
+
+The code is in `NewBank.applyLoan()`, `NewBank.myLoans()`, `NewBank.pendingLoans()`, `NewBank.reviewLoan()`, `NewBank.approveLoan()`, `NewBank.checkRepayment()`, `NewBank.repayLoan()` and `LoanDatabase`, with `Account.isLoan()` for the Loan account checks.
 
 ## Architecture
 
