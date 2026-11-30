@@ -94,7 +94,7 @@ including to files saved before staff existed, so it gets the next free ID (4 on
 
 The following tools must be installed:
 
-- JDK 11
+- JDK 21
 - Maven
 
 ## How to run tests
