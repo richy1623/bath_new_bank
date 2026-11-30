@@ -3,16 +3,25 @@ package newbank.server;
 import static org.junit.jupiter.api.Assertions.*;
 
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.LocalDate;
 import java.util.HashMap;
+import java.util.List;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import tools.jackson.core.json.JsonWriteFeature;
+import tools.jackson.databind.cfg.DateTimeFeature;
+import tools.jackson.databind.json.JsonMapper;
 
 class AccountStatusTest {
+
+	private static final JsonMapper MAPPER = JsonMapper.builder().disable(JsonWriteFeature.ESCAPE_NON_ASCII)
+			.configure(DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS, false).build();
 
 	@TempDir
 	Path dir;
@@ -21,25 +30,50 @@ class AccountStatusTest {
 	private final CustomerID bob = new CustomerID("bob");
 
 	private Path file() {
-		return dir.resolve("customers.txt");
+		return dir.resolve("customers.json");
+	}
+
+	private Account account(String name, double balance, String number, Account.Status status,
+			Transaction... transactions) {
+		Account account = new Account(name, 0.0);
+		account.setBalance(BigDecimal.valueOf(balance));
+		if (number != null) {
+			account.setAccountNumber(number);
+		}
+		for (Transaction tx : transactions) {
+			account.addTransaction(tx);
+		}
+		account.restoreStatus(status);
+		return account;
+	}
+
+	private Customer customer(int id, String username, String password, List<Account> accounts) {
+		Customer customer = new Customer(id, username, password, username);
+		for (Account account : accounts) {
+			customer.addLoadedAccount(account);
+		}
+		return customer;
 	}
 
 	// Alice's Savings (00000101) and Bob's Savings (00000201), with these statuses.
 	// Closed accounts must be empty, so they start with 0.
 	private NewBank bank(Account.Status aliceStatus, Account.Status bobStatus) throws IOException {
 		HashMap<String, Customer> customers = new HashMap<>();
-		customers.put("alice", customer(1, aliceStatus, "alice"));
-		customers.put("bob", customer(2, bobStatus, "bob"));
+		customers.put("alice", customer(1, "alice", "pw", List
+				.of(account("Savings", aliceStatus == Account.Status.CLOSED ? 0.0 : 100.0, "00000101", aliceStatus))));
+		customers.put("bob", customer(2, "bob", "pw",
+				List.of(account("Savings", bobStatus == Account.Status.CLOSED ? 0.0 : 100.0, "00000201", bobStatus))));
 		new CustomerDatabase(file().toString()).save(customers);
 		return new NewBank(file().toString());
 	}
 
-	private Customer customer(int id, Account.Status status, String name) {
-		Customer customer = new Customer(id, name, "pw", name);
-		Account savings = new Account("Savings", status == Account.Status.CLOSED ? 0.0 : 100.0);
-		savings.setStatus(status);
-		customer.addAccount(savings);
-		return customer;
+	private NewBank bankWithCustomers(Customer... customerList) throws IOException {
+		HashMap<String, Customer> customers = new HashMap<>();
+		for (Customer c : customerList) {
+			customers.put(c.getUsername(), c);
+		}
+		new CustomerDatabase(file().toString()).save(customers);
+		return new NewBank(file().toString());
 	}
 
 	private String balances(NewBank bank) {
@@ -79,10 +113,14 @@ class AccountStatusTest {
 	}
 
 	@Test
-	void existingAccountsWithoutAStatusLoadAsInReview() throws IOException {
-		Files.writeString(file(), "1,alice,Alice,pw,Savings:100.0\n");
-		Account savings = new CustomerDatabase(file().toString()).load().get("alice").getAccount("Savings");
-		assertEquals(Account.Status.IN_REVIEW, savings.getStatus());
+	void accountsWithoutExplicitStatusDefaultToActiveWhenSerialized() throws IOException {
+		Account defaultAccount = account("Savings", 100.0, "00000101", Account.Status.ACTIVE);
+		Customer aliceCustomer = customer(1, "alice", "pw", List.of(defaultAccount));
+		String jsonLine = MAPPER.writeValueAsString(aliceCustomer).replace(",\"status\":\"Active\"", "");
+		Files.writeString(file(), jsonLine + System.lineSeparator());
+
+		Account loaded = new CustomerDatabase(file().toString()).load().get("alice").getAccount("Savings");
+		assertEquals(Account.Status.ACTIVE, loaded.getStatus());
 	}
 
 	// ---- sending and receiving ----
@@ -150,15 +188,16 @@ class AccountStatusTest {
 
 	// ---- opening a type again after closing it ----
 
-	private NewBank bankFromFile(String aliceAccounts) throws IOException {
-		Files.writeString(file(),
-				"1,alice,Alice,pw," + aliceAccounts + "\n2,bob,Bob,pw,Savings:100.00:00000201:ACTIVE\n");
-		return new NewBank(file().toString());
+	private NewBank bankWithAliceAccounts(Account... aliceAccounts) throws IOException {
+		Customer aliceCustomer = customer(1, "alice", "pw", List.of(aliceAccounts));
+		Customer bobCustomer = customer(2, "bob", "pw",
+				List.of(account("Savings", 100.0, "00000201", Account.Status.ACTIVE)));
+		return bankWithCustomers(aliceCustomer, bobCustomer);
 	}
 
 	@Test
 	void closedTypeCanBeOpenedAgainWithANewNumber() throws IOException {
-		NewBank bank = bankFromFile("Savings:0.00:00000101:CLOSED");
+		NewBank bank = bankWithAliceAccounts(account("Savings", 0.0, "00000101", Account.Status.CLOSED));
 		assertEquals("SUCCESS", bank.processRequest(alice, "NEWACCOUNT Savings"));
 		String expected = "Savings | 00000101 | Closed | 0.0; Savings | 00000102 | InReview | 0.0";
 		assertEquals(expected, bank.processRequest(alice, "SHOWACCOUNTDETAILS"));
@@ -169,16 +208,19 @@ class AccountStatusTest {
 	@ParameterizedTest
 	@EnumSource(value = Account.Status.class, names = "CLOSED", mode = EnumSource.Mode.EXCLUDE)
 	void anyOpenAccountStillBlocksASecondOne(Account.Status status) throws IOException {
-		NewBank bank = bankFromFile("Savings:0.00:00000101:" + status.name());
+		NewBank bank = bankWithAliceAccounts(account("Savings", 0.0, "00000101", status));
 		assertEquals("FAIL: You already have a Savings account", bank.processRequest(alice, "NEWACCOUNT Savings"));
 	}
 
 	@Test
 	void commandsUseTheOpenAccountWhicheverComesFirst() throws IOException {
-		String open = "Savings:50.00:00000102:ACTIVE#2026-11-20~50.0~New";
-		String closed = "Savings:0.00:00000101:CLOSED#2026-11-01~0.0~Old";
-		for (String accounts : new String[]{closed + ";" + open, open + ";" + closed}) {
-			NewBank bank = bankFromFile(accounts);
+		Account closed = account("Savings", 0.0, "00000101", Account.Status.CLOSED,
+				new Transaction(0.0, LocalDate.of(2026, 11, 1), "Old"));
+		Account open = account("Savings", 50.0, "00000102", Account.Status.ACTIVE,
+				new Transaction(50.0, LocalDate.of(2026, 11, 20), "New"));
+
+		for (Account[] ordered : new Account[][]{{closed, open}, {open, closed}}) {
+			NewBank bank = bankWithAliceAccounts(ordered);
 			assertEquals("50.0 | 2026-11-20 | New", bank.processRequest(alice, "SHOWACTIVITY Savings"));
 			assertEquals("SUCCESS", bank.processRequest(alice, "TRANSFER Savings 00000201 10"));
 			assertEquals("Savings: 110.0", bank.processRequest(bob, "SHOWMYACCOUNTS"));
@@ -190,8 +232,11 @@ class AccountStatusTest {
 
 	@Test
 	void latestClosedAccountIsShownWhenNoneIsOpen() throws IOException {
-		NewBank bank = bankFromFile("Savings:0.00:00000101:CLOSED#2026-11-01~0.0~First;"
-				+ "Savings:0.00:00000102:CLOSED#2026-11-02~0.0~Second");
+		NewBank bank = bankWithAliceAccounts(
+				account("Savings", 0.0, "00000101", Account.Status.CLOSED,
+						new Transaction(0.0, LocalDate.of(2026, 11, 1), "First")),
+				account("Savings", 0.0, "00000102", Account.Status.CLOSED,
+						new Transaction(0.0, LocalDate.of(2026, 11, 2), "Second")));
 		assertEquals("0.0 | 2026-11-02 | Second", bank.processRequest(alice, "SHOWACTIVITY Savings"));
 		assertEquals("FAIL: Your Savings account is Closed. Only Active accounts can send money",
 				bank.processRequest(alice, "TRANSFER Savings 00000201 1"));
@@ -201,8 +246,10 @@ class AccountStatusTest {
 
 	@Test
 	void closedAccountsAreHiddenFromShowMyAccounts() throws IOException {
-		NewBank bank = bankFromFile("Savings:0.00:00000101:CLOSED;Cheque:5.00:00000102:ACTIVE;"
-				+ "Investment:0.00:00000103:CLOSED;Savings:7.00:00000104:ACTIVE");
+		NewBank bank = bankWithAliceAccounts(account("Savings", 0.0, "00000101", Account.Status.CLOSED),
+				account("Cheque", 5.0, "00000102", Account.Status.ACTIVE),
+				account("Investment", 0.0, "00000103", Account.Status.CLOSED),
+				account("Savings", 7.0, "00000104", Account.Status.ACTIVE));
 		assertEquals("Cheque: 5.0, Savings: 7.0", bank.processRequest(alice, "SHOWMYACCOUNTS"));
 		assertEquals(
 				"Savings | 00000101 | Closed | 0.0; Cheque | 00000102 | Active | 5.0; "
@@ -212,14 +259,14 @@ class AccountStatusTest {
 
 	@Test
 	void showMyAccountsSaysNoAccountsWhenEveryAccountIsClosed() throws IOException {
-		NewBank bank = bankFromFile("Savings:0.00:00000101:CLOSED");
+		NewBank bank = bankWithAliceAccounts(account("Savings", 0.0, "00000101", Account.Status.CLOSED));
 		assertEquals("No accounts", bank.processRequest(alice, "SHOWMYACCOUNTS"));
 	}
 
 	@ParameterizedTest
 	@EnumSource(value = Account.Status.class, names = "CLOSED", mode = EnumSource.Mode.EXCLUDE)
 	void everyOtherStatusIsStillShown(Account.Status status) throws IOException {
-		NewBank bank = bankFromFile("Savings:5.00:00000101:" + status.name());
+		NewBank bank = bankWithAliceAccounts(account("Savings", 5.0, "00000101", status));
 		assertEquals("Savings: 5.0", bank.processRequest(alice, "SHOWMYACCOUNTS"));
 	}
 
@@ -227,11 +274,11 @@ class AccountStatusTest {
 
 	@Test
 	void customerCannotRunOutOfTheirOwnAccountNumbers() throws IOException {
-		StringBuilder closed = new StringBuilder();
+		Account[] closedAccounts = new Account[98];
 		for (int i = 1; i <= 98; i++) {
-			closed.append(i == 1 ? "" : ";").append(String.format("Savings:0.00:%08d:CLOSED", 100 + i));
+			closedAccounts[i - 1] = account("Savings", 0.0, String.format("%08d", 100 + i), Account.Status.CLOSED);
 		}
-		NewBank bank = bankFromFile(closed.toString());
+		NewBank bank = bankWithAliceAccounts(closedAccounts);
 		assertEquals("SUCCESS", bank.processRequest(alice, "NEWACCOUNT Savings"));
 		assertEquals("FAIL: You cannot open any more accounts", bank.processRequest(alice, "NEWACCOUNT Cheque"));
 		// the file still loads, so no number was used twice
@@ -239,8 +286,8 @@ class AccountStatusTest {
 	}
 
 	@Test
-	void closedAccountWithMoneyInTheFileIsRejected() throws IOException {
-		Files.writeString(file(), "1,alice,Alice,pw,Savings:5.00:00000101:CLOSED\n");
+	void malformedJsonLineInFileIsRejected() throws IOException {
+		Files.writeString(file(), "{not valid json\n");
 		assertThrows(IOException.class, () -> new CustomerDatabase(file().toString()).load());
 	}
 }

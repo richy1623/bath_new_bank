@@ -3,15 +3,24 @@ package newbank.server;
 import static org.junit.jupiter.api.Assertions.*;
 
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.HashMap;
+import java.util.List;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import tools.jackson.core.json.JsonWriteFeature;
+import tools.jackson.databind.cfg.DateTimeFeature;
+import tools.jackson.databind.json.JsonMapper;
 
 class StaffTest {
+
+	private static final JsonMapper MAPPER = JsonMapper.builder().disable(JsonWriteFeature.ESCAPE_NON_ASCII)
+			.configure(DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS, false).build();
 
 	@TempDir
 	Path dir;
@@ -21,15 +30,46 @@ class StaffTest {
 	private final CustomerID bob = new CustomerID("bob");
 
 	private Path file() {
-		return dir.resolve("customers.txt");
+		return dir.resolve("customers.json");
+	}
+
+	private Account account(String name, double balance, String number, Account.Status status) {
+		Account account = new Account(name, 0.0);
+		account.setBalance(BigDecimal.valueOf(balance));
+		if (number != null) {
+			account.setAccountNumber(number);
+		}
+		account.restoreStatus(status);
+		return account;
+	}
+
+	private Customer customer(int id, String username, String password, Customer.Role role, List<Account> accounts) {
+		Customer customer = new Customer(id, username, password, username);
+		customer.setRole(role);
+		for (Account account : accounts) {
+			customer.addLoadedAccount(account);
+		}
+		return customer;
+	}
+
+	private NewBank bankWithCustomers(Customer... customerList) throws IOException {
+		HashMap<String, Customer> customers = new HashMap<>();
+		for (Customer c : customerList) {
+			customers.put(c.getUsername(), c);
+		}
+		new CustomerDatabase(file().toString()).save(customers);
+		return new NewBank(file().toString());
 	}
 
 	// Alice has an InReview Savings (00000101) and an empty Active Cheque
 	// (00000102); Bob has an Active Savings (00000201) with 100 in it
 	private NewBank bank() throws IOException {
-		Files.writeString(file(), "1,alice,Alice,pw,Savings:0.00:00000101:IN_REVIEW;Cheque:0.00:00000102:ACTIVE\n"
-				+ "2,bob,Bob,pw,Savings:100.00:00000201:ACTIVE\n");
-		return new NewBank(file().toString());
+		Customer aliceCustomer = customer(1, "alice", "pw", Customer.Role.CUSTOMER,
+				List.of(account("Savings", 0.0, "00000101", Account.Status.IN_REVIEW),
+						account("Cheque", 0.0, "00000102", Account.Status.ACTIVE)));
+		Customer bobCustomer = customer(2, "bob", "pw", Customer.Role.CUSTOMER,
+				List.of(account("Savings", 100.0, "00000201", Account.Status.ACTIVE)));
+		return bankWithCustomers(aliceCustomer, bobCustomer);
 	}
 
 	private String details(NewBank bank, CustomerID who) {
@@ -42,13 +82,15 @@ class StaffTest {
 	void firstRunAddsTheDefaultStaffUser() throws IOException {
 		NewBank bank = new NewBank(file().toString());
 		assertNotNull(bank.checkLogInDetails("Staff", "staff123"));
-		assertTrue(Files.readString(file()).contains("4,Staff,Staff,staff123,,STAFF"));
+		Customer loaded = new CustomerDatabase(file().toString()).load().get("Staff");
+		assertNotNull(loaded);
+		assertTrue(loaded.isStaff());
 	}
 
 	@Test
 	void olderFileWithoutStaffGetsOneAndKeepsItsCustomers() throws IOException {
-		Files.writeString(file(), "7,alice,Alice,pw,Savings:5.00:00000701:ACTIVE\n");
-		NewBank bank = new NewBank(file().toString());
+		NewBank bank = bankWithCustomers(customer(7, "alice", "pw", Customer.Role.CUSTOMER,
+				List.of(account("Savings", 5.0, "00000701", Account.Status.ACTIVE))));
 		assertNotNull(bank.checkLogInDetails("Staff", "staff123"));
 		assertNotNull(bank.checkLogInDetails("alice", "pw"));
 		Customer loaded = new CustomerDatabase(file().toString()).load().get("Staff");
@@ -60,13 +102,14 @@ class StaffTest {
 	void staffUserIsNotAddedTwice() throws IOException {
 		new NewBank(file().toString());
 		new NewBank(file().toString());
-		long staffLines = Files.readAllLines(file()).stream().filter(l -> l.endsWith(",STAFF")).count();
-		assertEquals(1, staffLines);
+		long staffCount = new CustomerDatabase(file().toString()).load().values().stream().filter(Customer::isStaff)
+				.count();
+		assertEquals(1, staffCount);
 	}
 
 	@Test
 	void customerAlreadyCalledStaffIsLeftAlone() throws IOException {
-		Files.writeString(file(), "1,Staff,Someone,pw,\n");
+		bankWithCustomers(customer(1, "Staff", "pw", Customer.Role.CUSTOMER, List.of()));
 		NewBank bank = new NewBank(file().toString());
 		assertNull(bank.checkLogInDetails("Staff", "staff123"));
 		assertFalse(new CustomerDatabase(file().toString()).load().get("Staff").isStaff());
@@ -82,14 +125,21 @@ class StaffTest {
 	// ---- roles in the file ----
 
 	@Test
-	void linesWithoutARoleLoadAsCustomers() throws IOException {
-		Files.writeString(file(), "1,alice,Alice,pw,Savings:1.0\n");
+	void entriesWithoutExplicitRoleDefaultToCustomerWhenSerialized() throws IOException {
+		Customer aliceCustomer = customer(1, "alice", "pw", Customer.Role.CUSTOMER,
+				List.of(account("Savings", 1.0, "00000101", Account.Status.ACTIVE)));
+		String jsonLine = MAPPER.writeValueAsString(aliceCustomer).replace(",\"role\":\"CUSTOMER\"", "");
+		Files.writeString(file(), jsonLine + System.lineSeparator());
+
 		assertEquals(Customer.Role.CUSTOMER, new CustomerDatabase(file().toString()).load().get("alice").getRole());
 	}
 
 	@Test
 	void unknownRoleMeansTheFileIsDamaged() throws IOException {
-		Files.writeString(file(), "1,alice,Alice,pw,,ADMIN\n");
+		Customer aliceCustomer = customer(1, "alice", "pw", Customer.Role.CUSTOMER, List.of());
+		String jsonLine = MAPPER.writeValueAsString(aliceCustomer).replace("\"CUSTOMER\"", "\"ADMIN\"");
+		Files.writeString(file(), jsonLine + System.lineSeparator());
+
 		assertThrows(IOException.class, () -> new CustomerDatabase(file().toString()).load());
 	}
 
@@ -219,7 +269,8 @@ class StaffTest {
 	void staffLoginFollowsTheRoleInTheFileNotTheUsername() throws IOException {
 		// a staff user with another name gets the menu; a customer called "staff"
 		// doesn't
-		Files.writeString(file(), "1,manager,Manager,pw,,STAFF\n2,staff,Someone,pw,,CUSTOMER\n");
+		bankWithCustomers(customer(1, "manager", "pw", Customer.Role.STAFF, List.of()),
+				customer(2, "staff", "pw", Customer.Role.CUSTOMER, List.of()));
 		NewBank bank = new NewBank(file().toString());
 		assertEquals("Log In Successful. " + NewBank.STAFF_MENU,
 				bank.loginMessage(bank.checkLogInDetails("manager", "pw")));
