@@ -5,6 +5,14 @@ import static org.junit.jupiter.api.Assertions.*;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.Set;
+import java.util.stream.Collectors;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.HashMap;
 
 import org.junit.jupiter.api.Test;
@@ -75,4 +83,93 @@ class CustomerDatabaseTest {
 		CustomerDatabase db = new CustomerDatabase(tempDir.toString());
 		assertThrows(IOException.class, () -> db.save(new HashMap<>()));
 	}
+
+	@Test
+	void duplicateUsernameInJsonLinesFailsToLoad() throws IOException {
+		Path target = tempDir.resolve("customers.txt");
+		CustomerDatabase db = new CustomerDatabase(target.toString());
+		HashMap<String, Customer> customers = new HashMap<>();
+		customers.put("alice", new Customer(1, "Alice", "secret", "alice"));
+		db.save(customers);
+		String saved = Files.readString(target);
+		Files.writeString(target, saved, StandardOpenOption.APPEND);
+
+		assertThrows(IOException.class, db::load);
+	}
+
+	@Test
+	void largeBalancesAndTransactionAmountsRoundTripExactly() throws IOException {
+		BigDecimal balance = new BigDecimal("9007199254740993.17");
+		BigDecimal amount = new BigDecimal("9007199254740992.13");
+		Account account = new Account("Main", balance);
+		account.addTransaction(new Transaction(amount, LocalDate.of(2026, 11, 17), "Opening"));
+		Customer customer = new Customer(1, "Alice", "secret", "alice");
+		customer.addAccount(account);
+		HashMap<String, Customer> customers = new HashMap<>();
+		customers.put("alice", customer);
+		CustomerDatabase db = new CustomerDatabase(file("customers.txt"));
+
+		db.save(customers);
+		Account loaded = db.load().get("alice").getAccounts().get(0);
+
+		assertEquals(balance, loaded.balanceAmount());
+		assertEquals(amount, loaded.getTransactions().get(0).amountValue());
+	}
+
+	@Test
+	void savedJsonExcludesDerivedFieldsAndPlaintextPassword() throws IOException {
+		String password = "a unique plaintext password";
+		Customer customer = new Customer(1, "Alice", password, "alice");
+		customer.addAccount(new Account("Main", 12.34, customer));
+		HashMap<String, Customer> customers = new HashMap<>();
+		customers.put("alice", customer);
+		Path target = tempDir.resolve("customers.txt");
+
+		new CustomerDatabase(target.toString()).save(customers);
+		String saved = Files.readString(target);
+		JsonNode json = new ObjectMapper().readTree(saved);
+		JsonNode account = json.path("accounts").get(0);
+
+		assertFalse(saved.contains(password));
+		assertFalse(json.has("password"));
+		assertFalse(json.has("staff"));
+		assertTrue(json.hasNonNull("passwordHash"));
+		assertFalse(account.has("loan"));
+		assertFalse(account.has("active"));
+		assertFalse(account.has("customer"));
+		assertFalse(account.has("accountId"));
+	}
+
+	@Test
+	void serializationFailurePreservesExistingFileAndRemovesTemporaryFile() throws IOException {
+		Path target = tempDir.resolve("customers.txt");
+		CustomerDatabase db = new CustomerDatabase(target.toString());
+		HashMap<String, Customer> customers = new HashMap<>();
+		customers.put("alice", new Customer(1, "Alice", "secret", "alice"));
+		db.save(customers);
+		byte[] original = Files.readAllBytes(target);
+		customers.put("alice", new Customer(1, "Alice", "secret", "alice") {
+			@Override
+			public String getFullName() {
+				throw new IllegalStateException("Cannot serialize full name");
+			}
+		});
+
+		assertThrows(IOException.class, () -> db.save(customers));
+		assertArrayEquals(original, Files.readAllBytes(target));
+		try (var files = Files.list(tempDir)) {
+			assertEquals(Set.of(target), files.collect(Collectors.toSet()));
+		}
+	}
+
+	@Test
+	void largeBalancesAndAmountsNeverUseScientificNotation() {
+		Account account = new Account("Main", new BigDecimal("100000000000000000000.00"));
+		Transaction transaction = new Transaction(new BigDecimal("-100000000000000000000.00"),
+				LocalDate.of(2026, 11, 17), "Withdrawal");
+
+		assertEquals("Main: 100000000000000000000.0", account.toString());
+		assertEquals("-100000000000000000000.0 | 2026-11-17 | Withdrawal", transaction.toString());
+	}
+
 }

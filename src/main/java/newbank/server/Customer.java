@@ -29,9 +29,8 @@ public class Customer {
 
 	}
 
-	// the only constructor: every customer must have an ID, so there's no empty
-	// Customer()
-	// (used by REGISTER, the test data, and when loading the customers file)
+	// Creates a customer with an ID and a hashed password.
+	// Jackson uses the empty constructor above to load saved customers.
 	public Customer(int id, String fullName, @NonNull String password, @NonNull String username) {
 		accounts = new ArrayList<>();
 		this.id = id;

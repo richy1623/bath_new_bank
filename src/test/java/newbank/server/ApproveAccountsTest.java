@@ -13,14 +13,14 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-import tools.jackson.core.json.JsonWriteFeature;
-import tools.jackson.databind.cfg.DateTimeFeature;
-import tools.jackson.databind.json.JsonMapper;
+import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import com.fasterxml.jackson.databind.SerializationFeature;
+import com.fasterxml.jackson.databind.json.JsonMapper;
 
 class ApproveAccountsTest {
 
-	private static final JsonMapper MAPPER = JsonMapper.builder().disable(JsonWriteFeature.ESCAPE_NON_ASCII)
-			.configure(DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS, false).build();
+	private static final JsonMapper MAPPER = JsonMapper.builder().addModule(new JavaTimeModule())
+			.disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS).build();
 
 	@TempDir
 	Path dir;

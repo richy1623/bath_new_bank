@@ -1,12 +1,9 @@
 package newbank.server;
 
 import lombok.Getter;
-import lombok.extern.slf4j.Slf4j;
-import org.springframework.security.crypto.argon2.Argon2PasswordEncoder;
-import tools.jackson.core.json.JsonWriteFeature;
-import tools.jackson.databind.SerializationFeature;
-import tools.jackson.databind.cfg.DateTimeFeature;
-import tools.jackson.databind.json.JsonMapper;
+import com.fasterxml.jackson.databind.SerializationFeature;
+import com.fasterxml.jackson.databind.json.JsonMapper;
+import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 
 import java.io.BufferedReader;
 import java.io.File;
@@ -16,28 +13,14 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
-import java.time.LocalDate;
 import java.util.*;
-import java.math.BigDecimal;
 
 /**
- * Saves and loads customers to and from a plain text file.
- *
- * File format: one customer per line id,username,full
- * name,password,AccountName:balance:number:status[#txs];... e.g.
- * 1,Bhagy,,,Savings:1000.00:00000101:ACTIVE#2026-11-17~1000.0~Opening
- * 4,asmith,Alice Smith,secret, (registered customer with no accounts yet)
- * 5,bob,Bob,pw,Savings:0.0#2026-11-17~0.0~Opening
- *
- * Legacy AccountName:balance[#txs] entries are also supported. Optional
- * transaction list after #: date~amount~beneficiary|date~amount~beneficiary
- *
- * Both methods throw IOException when something goes wrong, so the caller
- * (NewBank) can decide what to do instead of carrying on as if everything
- * worked.
+ * Saves and loads one customer per line as JSON. Passwords use Argon2 hashes.
+ * The older comma-separated format is not supported. Both methods throw
+ * IOException on failure, so the caller can undo changes.
  */
 @Getter
-@Slf4j
 public class CustomerDatabase {
 
 	private final String fileName;
@@ -49,8 +32,8 @@ public class CustomerDatabase {
 	public boolean exists() {
 		return new File(fileName).exists();
 	}
-	private static final JsonMapper MAPPER = JsonMapper.builder().disable(JsonWriteFeature.ESCAPE_NON_ASCII)
-			.configure(DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS, false).build();
+	private static final JsonMapper MAPPER = JsonMapper.builder().addModule(new JavaTimeModule())
+			.disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS).build();
 
 	// writes every customer to a temporary file first, then swaps it in, so a
 	// failed write
@@ -71,8 +54,8 @@ public class CustomerDatabase {
 			}
 			// Fail safely rather than risk partial replacement on unsupported file systems.
 			Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-		} catch (Exception e) {
-			log.error("Failed to save customer data", e);
+		} catch (RuntimeException e) {
+			throw new IOException("Failed to save customer data", e);
 		} finally {
 			Files.deleteIfExists(temp);
 		}
@@ -93,7 +76,9 @@ public class CustomerDatabase {
 				}
 				try {
 					Customer customer = MAPPER.readValue(line, Customer.class);
-					customers.putIfAbsent(customer.getUsername(), customer);
+					if (customers.putIfAbsent(customer.getUsername(), customer) != null) {
+						throw new IOException("Duplicate username " + customer.getUsername());
+					}
 				} catch (Exception e) {
 					// a missing field, bad number or bad date means the file is damaged
 					throw new IOException("line " + lineNumber + " of " + fileName + " is not valid: " + line, e);

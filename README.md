@@ -24,7 +24,7 @@ The protocol in [protocol.txt](protocol.txt) lists the socket commands. `REGISTE
 bath_new_bank/
 ├── pom.xml
 ├── protocol.txt
-├── customers.json           (created on first run, not in git)
+├── customers_database_2.txt           (created on first run, not in git)
 ├── loans_database.txt       (created by the first loan application, not in git)
 ├── src/
 │   ├── main/java/newbank/
@@ -65,7 +65,7 @@ bath_new_bank/
 | `NewBankServer`              | Opens `ServerSocket(14002)` and loops on `accept()`, starting a `NewBankClientHandler` for each connection.                                                |
 | `NewBankClientHandler`       | Runs the register and login prompts, then reads requests in a loop and writes back the replies.                                                            |
 | `NewBank`                    | Singleton holding all customers in a `HashMap<String, Customer>`. Handles registration, login and command dispatch; its public methods are `synchronized`. |
-| `CustomerDatabase`           | Serializes customers to and loads them from JSON lines (`customers.json` / configured file) using Jackson `JsonMapper`.                                    |
+| `CustomerDatabase`           | Serializes customers to and loads them from JSON lines (`customers_database_2.txt` / configured file) using Jackson `JsonMapper`.                                    |
 | `LoanDatabase`               | Saves loan applications to and loads them from `loans_database.txt`.                                                                                       |
 | `loans.services.LoanService` | The loan code: creates loan requests and handles payments. `NewBank` uses it for `APPLYLOAN`.                                                              |
 | `Customer`                   | A unique number ID, a full name, an Argon2 `passwordHash`, a `Role` (`CUSTOMER` or `STAFF`), and a list of `Account`s.                                     |
@@ -76,7 +76,7 @@ bath_new_bank/
 
 ### Test data
 
-`NewBank.addTestData()` holds these three customers. On the first run there's no `customers.json` yet, so the server
+`NewBank.addTestData()` holds these three customers. On the first run there's no `customers_database_2.txt` yet, so the server
 creates it from this test data. After that, customers are loaded from the file (see [Saved data](#saved-data)).
 
 | ID | Username    | Account | Balance |
@@ -94,7 +94,7 @@ including to files saved before staff existed, so it gets the next free ID (4 on
 
 The following tools must be installed:
 
-- JDK 21
+- JDK 11
 - Maven
 
 ## How to run tests
@@ -122,6 +122,8 @@ mvn clean package
 - `could not load customers ... is not valid` comes from a test that uses a damaged JSON file.
 - `could not save customers ... is a directory` comes from tests that replace the customers file with a directory, to
   check that failed saves are reported on every OS.
+
+The server JAR includes its runtime libraries. The client JAR remains a separate application.
 
 ### Run the server
 
@@ -157,7 +159,7 @@ java -jar target/newbank-client.jar
 | `WithdrawalTest`                 | Withdrawals decrease balance and return the updated balance, record negative activity, reject inactive/closed/in-review accounts, insufficient funds and invalid inputs, roll back on save failure, and prevent concurrent overdrafts.                                                                                                                             |
 
 `NewBank` has package-private constructors so tests can use a temporary file and a fixed `Clock`. The server itself uses
-`customers.json` and the system clock.
+`customers_database_2.txt` and the system clock.
 
 ### Using it
 
@@ -212,7 +214,7 @@ If something is wrong, the reply says what, for example `FAIL: Username asmith i
 `FAIL: Password cannot be empty`. [protocol.txt](protocol.txt) lists every reason.
 
 Usernames can't contain spaces. Registered customers have their passwords hashed with Argon2 (`Argon2PasswordEncoder`)
-and are saved to `customers.json`, so they are still there after the server restarts. `SUCCESS` is only sent once the
+and are saved to `customers_database_2.txt`, so they are still there after the server restarts. `SUCCESS` is only sent once the
 save has worked.
 
 The checks are in `NewBank.registerCustomer()`. The prompts are in `NewBankClientHandler.register()`.
@@ -260,13 +262,13 @@ connection's session rather than changing the customer's data. `run()` loops: ca
 
 ### Saved data
 
-Customers are stored in a JSON Lines file, `customers.json`, in the project folder. The file isn't part of the
+Customers are stored in a JSON Lines file, `customers_database_2.txt`, in the project folder. The file isn't part of the
 repository: it's listed in `.gitignore`, and each person's copy is created the first time they run the server. The
 server finds it by name in the folder it's started from, so start the server from the project folder as shown
 in [Running it](#running-it). If you start it from somewhere else, it creates a new file there instead.
 
 When the server starts (when the first client connects, which is when `NewBank` is first created), it checks whether
-`customers.json` exists:
+`customers_database_2.txt` exists:
 
 - **If it exists,** the customers are loaded from it.
 - **If it doesn't,** it is created and filled with the test data from `addTestData()`.
@@ -277,7 +279,7 @@ Other details:
   `APPROVE`, `REJECT`, `APPROVELOAN` or loan repayment. The whole file is rewritten atomically through a temporary file
   each time.
 - **Format:** one JSON-serialized `Customer` object per line (NDJSON), serialized with Jackson (
-  `tools.jackson.databind.json.JsonMapper`) with ISO-8601 dates and Argon2 password hashes.
+  `com.fasterxml.jackson.databind.json.JsonMapper`) with ISO-8601 dates and Argon2 password hashes.
   The `role` is `"CUSTOMER"` or `"STAFF"` (defaulting to `"CUSTOMER"` if omitted).
   Each account includes `accountName`, `accountNumber`, `balance`, `status`, and `transactions` (`amount`, `date`,
   `beneficiary`).
@@ -331,11 +333,20 @@ Line order isn't fixed, because a `HashMap` has no order.
 each new `REGISTER` gets the next number up. IDs are never reused, even after a restart. The `HashMap` is still keyed by
 username, because that's what customers log in with.
 
-To go back to just the test data, stop the server and delete `customers.json`. The next run recreates it from
-`addTestData()`.
+#### Reset old saved data
 
-**Back up `customers.json` before switching to an older branch or version.** Older versions used a comma-and-colon
-plain-text format and cannot read JSON customer records.
+Older versions used `customers_database.txt` and incompatible records in `loans_database.txt`.
+This version does not migrate those records. Old loans can refer to customers that no longer exist.
+Reset both files before you use this version:
+
+1. Stop the server.
+2. Back up `customers_database.txt`, `customers_database_2.txt`, and `loans_database.txt` if they exist.
+3. Delete `customers_database.txt`, `customers_database_2.txt`, and `loans_database.txt` from the server folder if they exist.
+4. Start the server. Connect a client to create the test customers again.
+
+**This reset removes all saved customers, accounts, transactions, and loans from the running application.**
+Keep the backups if you need the old records. Use these same steps to reset current data.
+Back up both current data files before you switch to another branch or version.
 
 The code is in `CustomerDatabase` (`save()` and `load()`), using Jackson `JsonMapper` and `java.nio.file` atomic moves.
 
@@ -429,7 +440,7 @@ but leaves out closed accounts; `SHOWACCOUNTDETAILS` lists every account.
 
 ### Staff
 
-Staff are saved in `customers.json` like customers, with the role `STAFF`. `REGISTER` always creates customers, so the
+Staff are saved in `customers_database_2.txt` like customers, with the role `STAFF`. `REGISTER` always creates customers, so the
 only staff user is the default one:
 
 | Username | Password   |
@@ -515,7 +526,7 @@ SUCCESS: Loan application 1 is Pending
   get `FAIL: Only staff can review loans` for the staff loan commands. `APPLYLOAN` replaces the unused `LOANOPERATIONS`
   placeholder, which used to reply `null`.
 
-**Saved in `loans_database.txt`,** next to `customers.json`, one loan per line:
+**Saved in `loans_database.txt`,** next to `customers_database_2.txt`, one loan per line:
 
 ```text
 id,username,amount,currentDebt,interestRate,termMonths,accountNumber,status,loanAccountNumber
@@ -877,4 +888,4 @@ time. That keeps the data safe without any other locking, at the cost of through
 
 The server's `NewBank` is created the first time `getBank()` is called, through a small `Holder` class. Java creates
 that class only once, so there's no race between client threads. It also means tests that create their own `NewBank`
-never read or write the real `customers.json`.
+never read or write the real `customers_database_2.txt`.

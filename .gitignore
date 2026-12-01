@@ -20,6 +20,7 @@ out/
 .env
 # NewBank customer data (created on first run)
 customers_database.txt
+customers_database_2.txt
 
 target/
 .zed/

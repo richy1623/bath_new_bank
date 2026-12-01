@@ -1,6 +1,8 @@
 package newbank.server;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.annotation.JsonPropertyOrder;
 import lombok.Getter;
 
 import java.util.ArrayList;
@@ -8,18 +10,22 @@ import java.util.List;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 
+@JsonPropertyOrder({"accountName", "balance", "accountNumber", "status", "transactions"})
 public class Account {
 
 	@Getter
+	@JsonIgnore
 	private Long accountId;
 	@Getter
 	private String accountName;
+	@JsonProperty("balance")
 	private BigDecimal balance;
 	@Getter
 	private String accountNumber;
 	@Getter
 	private Status status = Status.ACTIVE;
 	@Getter
+	@JsonIgnore
 	private Customer customer;
 	private ArrayList<Transaction> transactions = new ArrayList<>();
 
@@ -90,6 +96,7 @@ public class Account {
 	// money can only go into a Loan account, as a repayment (TRANSFER to its
 	// number, or DEPOSIT Loan); it can't send money, be withdrawn from or receive
 	// a loan payout, so the money owed can't be spent
+	@JsonIgnore
 	public boolean isLoan() {
 		return LOAN_TYPE.equals(accountName);
 	}
@@ -140,6 +147,7 @@ public class Account {
 		this.customer = customer;
 	}
 
+	@JsonIgnore
 	public double getBalance() {
 		return balance.doubleValue();
 	}

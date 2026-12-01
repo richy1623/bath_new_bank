@@ -1,12 +1,14 @@
 package newbank.server;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 
 import java.time.LocalDate;
 import java.math.BigDecimal;
 
 public class Transaction {
 
+	@JsonProperty("amount")
 	private BigDecimal amount;
 	private LocalDate date;
 	private String beneficiary;
@@ -23,6 +25,7 @@ public class Transaction {
 		this.beneficiary = beneficiary;
 	}
 
+	@JsonIgnore
 	public double getAmount() {
 		return amount.doubleValue();
 	}
