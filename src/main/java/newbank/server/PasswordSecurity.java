@@ -24,20 +24,24 @@ public class PasswordSecurity {
 		boolean hasDigit = false;
 
 		for (char c : password.toCharArray()) {
-			if (Character.isUpperCase(c))
+			if (Character.isUpperCase(c)) {
 				hasUpper = true;
-			else if (Character.isLowerCase(c))
+			} else if (Character.isLowerCase(c)) {
 				hasLower = true;
-			else if (Character.isDigit(c))
+			} else if (Character.isDigit(c)) {
 				hasDigit = true;
+			}
 		}
 
-		if (!hasUpper)
+		if (!hasUpper) {
 			errors.add("Password must contain at least one uppercase letter.");
-		if (!hasLower)
+		}
+		if (!hasLower) {
 			errors.add("Password must contain at least one lowercase letter.");
-		if (!hasDigit)
+		}
+		if (!hasDigit) {
 			errors.add("Password must contain at least one digit.");
+		}
 
 		// Check if the password has more than three consecutive repeated characters.
 		if (hasConsecutiveRepeatedCharacters(password, 3)) {
@@ -60,6 +64,4 @@ public class PasswordSecurity {
 		}
 		return false;
 	}
-
 }
-
