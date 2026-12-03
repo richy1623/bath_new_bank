@@ -26,26 +26,7 @@ jobs:
           distribution: "temurin"
           architecture: x64
           cache: maven
+      # formatting check, compile, tests and JARs. Test coverage isn't measured here:
+      # it's run locally with "mvn clean verify -Pcoverage", which updates COVERAGE.md
       - name: Build with Maven
         run: mvn verify
-      # mvn verify writes the JaCoCo coverage report; show the totals on the run's
-      # summary page (report only: the build doesn't fail on a low number)
-      - name: Coverage summary
-        if: ${{ !cancelled() && hashFiles('target/site/jacoco/jacoco.csv') != '' }}
-        run: |
-          awk -F, 'NR > 1 { im += $4; ic += $5; bm += $6; bc += $7; lm += $8; lc += $9 }
-            END {
-              print "### Test coverage"
-              print ""
-              print "| Lines | Branches | Instructions |"
-              print "|---|---|---|"
-              printf "| %.1f%% | %.1f%% | %.1f%% |\n", 100 * lc / (lm + lc), 100 * bc / (bm + bc), 100 * ic / (im + ic)
-              print ""
-              print "Target: 95% of lines. Download the coverage-report artifact for the full HTML report."
-            }' target/site/jacoco/jacoco.csv >> "$GITHUB_STEP_SUMMARY"
-      - name: Upload coverage report
-        if: ${{ !cancelled() && hashFiles('target/site/jacoco/index.html') != '' }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: coverage-report
-          path: target/site/jacoco/

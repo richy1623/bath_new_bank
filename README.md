@@ -24,6 +24,7 @@ The protocol in [protocol.txt](protocol.txt) lists the socket commands. `REGISTE
 ```text
 bath_new_bank/
 ├── pom.xml
+├── COVERAGE.md              (test coverage, generated: see Test coverage)
 ├── protocol.txt
 ├── customers_database_2.txt           (created on first run, not in git)
 ├── loans_database.txt       (created by the first loan application, not in git)
@@ -111,22 +112,23 @@ mvn clean verify
 
 ## Test coverage
 
-`mvn clean verify` runs the tests with [JaCoCo](https://www.jacoco.org/jacoco/) and writes a coverage report:
+Coverage is measured **locally**, not in CI. The latest numbers are in [COVERAGE.md](COVERAGE.md) in the project root. The team target is **at least 95% of lines**.
+
+To update it, run the tests with the `coverage` profile, then commit `COVERAGE.md` with your change:
 
 ```bash
-mvn clean verify
-# then open target/site/jacoco/index.html in a browser
+mvn clean verify -Pcoverage
+git add COVERAGE.md
 ```
 
-The same data is in `target/site/jacoco/jacoco.csv` and `jacoco.xml`. The team target is **at least 95% of lines**. The report doesn't fail the build: check the number on the report or on the CI run.
+The `coverage` profile (in `pom.xml`) does two extra things after the tests:
 
-| | Lines | Branches | Instructions |
-|---|---|---|---|
-| Now (506 tests) | 97.9% | 95.9% | 98.7% |
+1. **[JaCoCo](https://www.jacoco.org/jacoco/)** records which lines and branches the tests ran, and writes the full report to `target/site/jacoco/index.html`. Open it in a browser to see each class line by line: green ran, red never ran, yellow means only some branches ran. The report isn't committed.
+2. **`newbank.coverage.CoverageMarkdown`** reads that report and the test results, and writes `COVERAGE.md`. It holds the totals, whether the target is met, the number of tests, and a table per package and per class. It lives in the test sources, so it isn't part of the server JAR, and it isn't a test, so Surefire doesn't run it.
 
-**In CI**, every pull request run writes these totals to the run's summary page and uploads the full HTML report as an artifact called **coverage-report**. Open the run under the PR's *Checks* tab, scroll to *Artifacts*, download it and open `index.html`.
+Coverage only reports: a low number never fails the build. Plain `mvn verify`, which CI runs, doesn't measure coverage or touch `COVERAGE.md`. Generated files show the date, so commit `COVERAGE.md` only when you mean to update the numbers.
 
-**Left out of the report** (see the `jacoco-maven-plugin` settings in `pom.xml`):
+**Left out of the report** (see the `jacoco-maven-plugin` settings in the `coverage` profile):
 
 - `newbank.client.ExampleClient`: the console client, which only copies lines between the keyboard and the socket.
 - `NewBankServer`: the socket accept loop that starts a handler for each connection.

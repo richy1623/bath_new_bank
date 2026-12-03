@@ -168,38 +168,77 @@
                 <artifactId>maven-compiler-plugin</artifactId>
                 <version>3.16.0</version>
             </plugin>
-            <!-- Test coverage: the tests run with the JaCoCo agent, and mvn verify writes the
-                 report to target/site/jacoco/index.html (see "Test coverage" in the README).
-                 It reports only; it doesn't fail the build. The console client, the server's
-                 socket accept loop and the singleton holder are left out: they only wire
-                 sockets and the real data file together, and the logic they call is tested. -->
-            <plugin>
-                <groupId>org.jacoco</groupId>
-                <artifactId>jacoco-maven-plugin</artifactId>
-                <version>0.8.14</version>
-                <configuration>
-                    <excludes>
-                        <exclude>newbank/client/**</exclude>
-                        <exclude>newbank/server/NewBankServer.class</exclude>
-                        <exclude>newbank/server/NewBank$Holder.class</exclude>
-                    </excludes>
-                </configuration>
-                <executions>
-                    <execution>
-                        <id>prepare-agent</id>
-                        <goals>
-                            <goal>prepare-agent</goal>
-                        </goals>
-                    </execution>
-                    <execution>
-                        <id>report</id>
-                        <phase>verify</phase>
-                        <goals>
-                            <goal>report</goal>
-                        </goals>
-                    </execution>
-                </executions>
-            </plugin>
         </plugins>
     </build>
+
+    <profiles>
+        <!-- Test coverage, run locally only (CI's plain "mvn verify" doesn't use it):
+
+                 mvn clean verify -Pcoverage
+
+             runs the tests with the JaCoCo agent, writes the HTML report to
+             target/site/jacoco/index.html, then writes COVERAGE.md in the project root,
+             to commit with the change. It reports only; it doesn't fail the build.
+             The console client, the server's socket accept loop and the singleton holder
+             are left out: they only wire sockets and the real data file together, and the
+             logic they call is tested. See "Test coverage" in the README. -->
+        <profile>
+            <id>coverage</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.jacoco</groupId>
+                        <artifactId>jacoco-maven-plugin</artifactId>
+                        <version>0.8.14</version>
+                        <configuration>
+                            <excludes>
+                                <exclude>newbank/client/**</exclude>
+                                <exclude>newbank/server/NewBankServer.class</exclude>
+                                <exclude>newbank/server/NewBank$Holder.class</exclude>
+                            </excludes>
+                        </configuration>
+                        <executions>
+                            <execution>
+                                <id>prepare-agent</id>
+                                <goals>
+                                    <goal>prepare-agent</goal>
+                                </goals>
+                            </execution>
+                            <execution>
+                                <id>report</id>
+                                <phase>verify</phase>
+                                <goals>
+                                    <goal>report</goal>
+                                </goals>
+                            </execution>
+                        </executions>
+                    </plugin>
+                    <!-- runs after the JaCoCo report (same phase, declared later): turns
+                         target/site/jacoco/jacoco.csv and the test results into COVERAGE.md -->
+                    <plugin>
+                        <groupId>org.codehaus.mojo</groupId>
+                        <artifactId>exec-maven-plugin</artifactId>
+                        <version>3.5.1</version>
+                        <executions>
+                            <execution>
+                                <id>coverage-markdown</id>
+                                <phase>verify</phase>
+                                <goals>
+                                    <goal>java</goal>
+                                </goals>
+                                <configuration>
+                                    <mainClass>newbank.coverage.CoverageMarkdown</mainClass>
+                                    <classpathScope>test</classpathScope>
+                                    <arguments>
+                                        <argument>${project.build.directory}</argument>
+                                        <argument>${project.basedir}/COVERAGE.md</argument>
+                                    </arguments>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
 </project>
