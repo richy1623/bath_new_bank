@@ -26,5 +26,7 @@ jobs:
           distribution: "temurin"
           architecture: x64
           cache: maven
+      # formatting check, compile, tests and JARs. Test coverage isn't measured here:
+      # it's run locally with "mvn clean verify -Pcoverage", which updates COVERAGE.md
       - name: Build with Maven
         run: mvn verify
