@@ -13,10 +13,16 @@ public class Account {
 		this.balance = Money.of(balance);
 	}
 
+	// a copy of a bank account.
 	public Account(newbank.server.Account account) {
+		this(account, account.getCustomer() == null ? null : new Customer(account.getCustomer()));
+	}
+
+	// a copy of a bank account that belongs to an owner already converted.
+	Account(newbank.server.Account account, Customer owner) {
 		this.accountId = account.getAccountId();
-		this.customer = new Customer(account.getCustomer());
-		this.balance = account.balanceAmount();
+		this.customer = owner;
+		this.balance = Money.of(account.balanceAmount());
 	}
 
 	public Long getAccountId() {

@@ -168,6 +168,38 @@
                 <artifactId>maven-compiler-plugin</artifactId>
                 <version>3.16.0</version>
             </plugin>
+            <!-- Test coverage: the tests run with the JaCoCo agent, and mvn verify writes the
+                 report to target/site/jacoco/index.html (see "Test coverage" in the README).
+                 It reports only; it doesn't fail the build. The console client, the server's
+                 socket accept loop and the singleton holder are left out: they only wire
+                 sockets and the real data file together, and the logic they call is tested. -->
+            <plugin>
+                <groupId>org.jacoco</groupId>
+                <artifactId>jacoco-maven-plugin</artifactId>
+                <version>0.8.14</version>
+                <configuration>
+                    <excludes>
+                        <exclude>newbank/client/**</exclude>
+                        <exclude>newbank/server/NewBankServer.class</exclude>
+                        <exclude>newbank/server/NewBank$Holder.class</exclude>
+                    </excludes>
+                </configuration>
+                <executions>
+                    <execution>
+                        <id>prepare-agent</id>
+                        <goals>
+                            <goal>prepare-agent</goal>
+                        </goals>
+                    </execution>
+                    <execution>
+                        <id>report</id>
+                        <phase>verify</phase>
+                        <goals>
+                            <goal>report</goal>
+                        </goals>
+                    </execution>
+                </executions>
+            </plugin>
         </plugins>
     </build>
 </project>
