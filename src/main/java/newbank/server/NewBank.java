@@ -245,10 +245,10 @@ public class NewBank {
 		if (password.isEmpty()) {
 			return "FAIL: Password cannot be empty";
 		}
-		
+
 		java.util.List<String> passwordErrors = PasswordSecurity.validate(password);
-		if (passwordErrors.size() > 0) {
-			return "FAIL: password is not secure enough:\n" + String.join("\n", passwordErrors);
+		if (!passwordErrors.isEmpty()) {
+			return "FAIL: Password is not secure enough: " + String.join(" ", passwordErrors);
 		}
 
 		// reject every delimiter used by the plain-text customer and transaction format
