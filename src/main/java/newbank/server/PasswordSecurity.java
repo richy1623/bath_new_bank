@@ -44,7 +44,7 @@ public class PasswordSecurity {
 			errors.add("Password must contain at least one digit.");
 		}
 
-		// Check if the password has more than three consecutive repeated characters.
+		// Reject 3 or more of the same character in a row (e.g. "aaa" or "111").
 		if (hasConsecutiveRepeatedCharacters(password, 3)) {
 			errors.add("Password must not contain 3 or more consecutive repeated characters (e.g., 'aaa' or '111').");
 		}
