@@ -54,6 +54,7 @@ bath_new_bank/
 │       ├── AccountStatusTest.java
 │       ├── ApproveAccountsTest.java
 │       ├── StaffLoanReviewTest.java
+│       ├── StaffCustomerLookupTest.java
 │       ├── StaffTest.java
 │       ├── TransferTest.java
 │       └── WithdrawalTest.java
@@ -151,6 +152,7 @@ java -jar target/newbank-client.jar
 | `AccountStatusTest`              | All four statuses survive a restart, new accounts start InReview, missing JSON statuses default to Active, which statuses can send and receive, only empty accounts can be closed, closed accounts cannot be reopened, and a closed type can be opened again as a new account.                                                                                     |
 | `ApproveAccountsTest`            | New accounts appear in `PENDING`, `APPROVE` makes them Active and usable, `REJECT` deletes them but keeps the customer, accounts with money can't be rejected, only InReview accounts can be reviewed, a failed save changes nothing, and customers can't use these commands.                                                                                      |
 | `StaffLoanReviewTest`            | `PENDINGLOANS` lists only Pending loans, `APPROVELOAN` and `REJECTLOAN` change the status the customer sees in `MYLOANS`, decisions survive a restart, only Pending loans can be decided, a failed save leaves the loan Pending, and customers can't use these commands.                                                                                           |
+| `StaffCustomerLookupTest`        | `LOOKUP` finds customers by name, username or account number, shows customer details, accounts, balances and loans, excludes staff users, and rejects customer sessions or empty queries.                                                                                                                                                                           |
 | `StaffTest`                      | The default staff user, roles in the JSON file, the staff menu at login and from `MENU`, `SETSTATUS` (every `FAIL` reason, saving, restarts), and that staff and customers can only use their own commands.                                                                                                                                                        |
 | `TransferTest`                   | Transfers update both balances and histories, invalid amounts and accounts change nothing, a failed save is fully rolled back, and concurrent transfers cannot overdraw.                                                                                                                                                                                           |
 | `LoanAccountTest`                | Approving opens a Loan account owing the amount plus 5% a year, pays the amount into the chosen account as a transaction, shows the rate and term in `SHOWACCOUNTDETAILS`, survives a restart, needs the chosen account to still be Active, stops Loan accounts sending money or being withdrawn from, and undoes everything if either file can't be saved.        |
@@ -380,6 +382,7 @@ multi-item replies still fit on one line. Commands must match exactly, including
 | `PENDINGLOANS`                                          | `PENDINGLOANS`                                                       | Staff only. Pending loans as `<LoanId> \| <Username> \| <Amount> \| <Months> months \| <AccountNumber>`, separated by `; `, or `No pending loans` | Yes               |
 | `APPROVELOAN <LoanId>`                                  | `APPROVELOAN 1`                                                      | Staff only. `SUCCESS` or `FAIL: <reason>`                                                                                                         | Yes               |
 | `REJECTLOAN <LoanId>`                                   | `REJECTLOAN 1`                                                       | Staff only. `SUCCESS` or `FAIL: <reason>`                                                                                                         | Yes               |
+| `LOOKUP <Query>`                                        | `LOOKUP 00000101`                                                    | Staff only. Customer details, accounts, balances and loans, or `No matching customers` / `FAIL: <reason>`                                         | Yes               |
 | `SHOWMYACCOUNTS`                                        | `SHOWMYACCOUNTS`                                                     | One line of accounts and balances, e.g. `Savings: 1000.0, Cheque: 250.0`, or `No accounts`. Closed accounts are left out.                         | Yes               |
 | `NEWACCOUNT <Type>`                                     | `NEWACCOUNT Savings`                                                 | `SUCCESS`, or `FAIL: <reason>`. Opening balance is always 0 and the status is InReview. Types: Savings, Cheque, Investment.                       | Yes               |
 | `SHOWACTIVITY <AccountType>`                            | `SHOWACTIVITY Savings`                                               | One line of transactions, e.g. `100.0 \| 2026-11-17 \| Bhagy; -20.0 \| 2026-11-18 \| Shop`, or `No transactions` / `FAIL: <reason>`               | Yes               |
@@ -459,7 +462,7 @@ Enter Username
 Enter Password
 > staff123
 Checking Details...
-Log In Successful. Staff menu: PENDING, APPROVE <AccountNumber>, REJECT <AccountNumber>, PENDINGLOANS, APPROVELOAN <LoanId>, REJECTLOAN <LoanId>, SETSTATUS <AccountNumber> <Status>, MENU, LOGOUT
+Log In Successful. Staff menu: PENDING, APPROVE <AccountNumber>, REJECT <AccountNumber>, PENDINGLOANS, APPROVELOAN <LoanId>, REJECTLOAN <LoanId>, LOOKUP <Query>, SETSTATUS <AccountNumber> <Status>, MENU, LOGOUT
 > PENDING
 00000302 | John | Savings
 > APPROVE 00000302
@@ -473,7 +476,8 @@ The menu is one line, like every other reply. `MENU` shows it again, and `LOGOUT
   doesn't keep records of rejected accounts. The customer keeps their login and other accounts, and can apply for that
   type again. Both only work on InReview accounts. Only empty accounts can be rejected. No other account needs changing
   on a rejection, because an InReview account can't send or receive money.
-- **Any customer's account:** staff identify accounts by number, which `PENDING` shows and customers see with
+- **Looking up customers:** `LOOKUP <Query>` searches non-staff customers by full name (including partial matches and spaces), username or exact account number, and displays their details, accounts, balances and loans.
+- **Any customer's account:** staff identify accounts by number, which `PENDING` and `LOOKUP` show and customers see with
   `SHOWACCOUNTDETAILS`.
 - **The rules still apply:** an account with money can't be closed, and a closed account can't be reopened.
 - **Saved first:** `SUCCESS` is only sent once the change is saved; if saving fails, the status is put back.
