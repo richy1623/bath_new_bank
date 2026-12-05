@@ -8,8 +8,9 @@ public class PasswordSecurity {
 	public static List<String> validate(String password) {
 		List<String> errors = new ArrayList<>();
 
-		// Check if the password is empty.
+		// An empty password is never secure.
 		if (password == null || password.isEmpty()) {
+			errors.add("Password cannot be empty.");
 			return errors;
 		}
 
