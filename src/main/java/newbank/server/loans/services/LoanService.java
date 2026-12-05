@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import newbank.server.loans.models.Customer;
+import newbank.server.loans.data.LoanMockData;
 import newbank.server.loans.models.Account;
 import newbank.server.loans.models.LoanPayment;
 import newbank.server.loans.models.LoanRequest;
@@ -16,6 +17,10 @@ public class LoanService implements LoanPaymentOperation, CustomerLoanOperations
 
 	public LoanService(List<Customer> customers) {
 		this.customers = customers;
+	}
+
+	public LoanService() {
+		this.customers = LoanMockData.getCustomers();
 	}
 
 	@Override
@@ -133,7 +138,7 @@ public class LoanService implements LoanPaymentOperation, CustomerLoanOperations
 		// 2. Estimate last loan ID
 		Long loanId = estimateLastLoanId();
 		// 3. Create new loan request with estimated ID
-		LoanRequest newLoan = new LoanRequest(loanId, customer, amount, amount, interestRate);
+		LoanRequest newLoan = new LoanRequest(loanId, customer, amount, interestRate);
 		// 4. Add new loan to customer's loan requests
 		customer.getLoanRequests().add(newLoan);
 		return newLoan;
@@ -198,11 +203,11 @@ public class LoanService implements LoanPaymentOperation, CustomerLoanOperations
 	}
 
 	private Long estimateLastLoanId() {
-		Long lastId = 0l;
+		// Highest existing ID + 1, so a new loan never reuses an existing ID
+		long lastId = 0L;
 		for (Customer customer : customers) {
-			List<LoanRequest> loanRequests = customer.getLoanRequests();
-			if (!loanRequests.isEmpty()) {
-				lastId += loanRequests.size();
+			for (LoanRequest loan : customer.getLoanRequests()) {
+				lastId = Math.max(lastId, loan.getLoanRequestId());
 			}
 		}
 		return lastId + 1;
@@ -219,6 +224,18 @@ public class LoanService implements LoanPaymentOperation, CustomerLoanOperations
 			}
 		}
 		return lastId + 1;
+	}
+
+	@Override
+	public Customer getCustomer(newbank.server.Customer customer) {
+		// 1. Find the customer in the list of customers
+		for (Customer c : customers) {
+			if (c.getCustomerId() == customer.getId()) {
+				return c;
+			}
+		}
+		// 2. If not found, throw an exception
+		throw new IllegalArgumentException("Customer not found");
 	}
 
 }

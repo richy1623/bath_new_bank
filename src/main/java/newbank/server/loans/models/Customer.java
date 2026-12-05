@@ -18,6 +18,13 @@ public class Customer {
 		this.loanRequests = loanRequests;
 	}
 
+	public Customer(Long customerId, String name) {
+		this.customerId = customerId;
+		this.name = name;
+		this.accounts = new ArrayList<>();
+		this.loanRequests = new ArrayList<>();
+	}
+
 	// a loans Customer made from a bank customer, with a copy of each of their
 	// accounts and no loans yet.
 	public Customer(newbank.server.Customer customer) {

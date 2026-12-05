@@ -15,6 +15,7 @@ import java.util.TreeMap;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 
+import newbank.server.loans.client.LoanClientOperations;
 import newbank.server.loans.models.LoanRequest;
 import newbank.server.loans.services.LoanService;
 
@@ -38,6 +39,8 @@ public class NewBank {
 	@Getter
 	private int nextId = 1;
 	private final Clock clock;
+
+	private LoanClientOperations loanClientOperations;
 
 	// account numbers are customer ID * 100 + position, so a 100th account would
 	// get the next customer's first number (closed accounts keep their numbers)
@@ -81,6 +84,7 @@ public class NewBank {
 	// temporary file
 	NewBank(String customersFile) {
 		this(customersFile, Clock.systemDefaultZone());
+		loanClientOperations = new LoanClientOperations();
 	}
 
 	NewBank(String customersFile, Clock clock) {
@@ -327,6 +331,8 @@ public class NewBank {
 				return newAccount(customer, parts);
 			case "SHOWACTIVITY" :
 				return showActivity(customer, parts);
+			case "LOANOPERATIONS" :
+				return loanClientOperations.process(customers.get(customer.getKey()), parts);
 			case "APPLYLOAN" :
 				return applyLoan(customer, parts);
 			case "MYLOANS" :

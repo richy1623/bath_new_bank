@@ -21,12 +21,11 @@ public class LoanRequest {
 	private String loanAccountNumber;
 
 	// New Loan Request
-	public LoanRequest(Long loanRequestId, Customer customer, BigDecimal requestedAmount, BigDecimal currentDebt,
-			BigDecimal interestRate) {
+	public LoanRequest(Long loanRequestId, Customer customer, BigDecimal requestedAmount, BigDecimal interestRate) {
 		this.loanRequestId = loanRequestId;
 		this.customer = customer;
 		this.requestedAmount = Money.of(requestedAmount);
-		this.currentDebt = Money.of(currentDebt);
+		this.currentDebt = this.requestedAmount;
 		this.interestRate = interestRate;
 		this.active = false;
 		this.approved = false;
@@ -145,6 +144,15 @@ public class LoanRequest {
 
 	public void reduceDebt(BigDecimal amount) {
 		this.currentDebt = currentDebt.subtract(Money.of(amount));
+	}
+
+	@Override
+	public String toString() {
+		String status = Boolean.TRUE.equals(pending)
+				? "Pending"
+				: Boolean.TRUE.equals(active) ? "Active" : Boolean.TRUE.equals(approved) ? "Closed" : "Rejected";
+		return "Loan " + loanRequestId + ": requested " + requestedAmount + ", current debt " + currentDebt
+				+ ", interest rate " + interestRate + "%, status " + status;
 	}
 
 	public void close() {

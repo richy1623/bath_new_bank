@@ -47,7 +47,7 @@ class BankConversionTest {
 		Customer carol = new Customer(new newbank.server.Customer(6, "Dan", "pw", "dan"));
 		assertTrue(carol.getAccounts().isEmpty());
 		assertTrue(carol.getLoanRequests().isEmpty());
-		LoanRequest loan = new LoanRequest(1L, carol, bd("200"), bd("200"), bd("0.05"));
+		LoanRequest loan = new LoanRequest(1L, carol, bd("200"), bd("0.05"));
 		carol.addLoanRequest(loan);
 		assertEquals(List.of(loan), carol.getLoanRequests());
 	}
