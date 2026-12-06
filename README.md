@@ -10,6 +10,7 @@ The protocol in [protocol.txt](protocol.txt) lists the socket commands. `REGISTE
 
 - [Layout](#layout)
 - [Running it](#running-it)
+- [Test coverage](#test-coverage)
 - [Protocol](#protocol)
 - [Architecture](#architecture)
 - [Classes](#classes)
@@ -23,6 +24,7 @@ The protocol in [protocol.txt](protocol.txt) lists the socket commands. `REGISTE
 ```text
 bath_new_bank/
 ├── pom.xml
+├── COVERAGE.md              (test coverage, generated: see Test coverage)
 ├── protocol.txt
 ├── customers_database_2.txt           (created on first run, not in git)
 ├── loans_database.txt       (created by the first loan application, not in git)
@@ -41,6 +43,11 @@ bath_new_bank/
 │   │       ├── Transaction.java
 │   │       └── CustomerID.java
 │   └── test/java/newbank/server/
+│       ├── BankingRulesTest.java
+│       ├── EdgeCasesTest.java
+│       ├── NewBankClientHandlerTest.java
+│       ├── loans/services/      (loan service tests, incl. LoanServiceQueriesTest)
+│       ├── loans/models/        (BankConversionTest)
 │       ├── NewBankTest.java
 │       ├── CustomerDatabaseTest.java
 │       ├── CustomerTest.java
@@ -54,6 +61,7 @@ bath_new_bank/
 │       ├── AccountStatusTest.java
 │       ├── ApproveAccountsTest.java
 │       ├── StaffLoanReviewTest.java
+│       ├── StaffCustomerLookupTest.java
 │       ├── StaffTest.java
 │       ├── TransferTest.java
 │       └── WithdrawalTest.java
@@ -103,6 +111,49 @@ The following tools must be installed:
 mvn clean verify
 ```
 
+## Test coverage
+
+Coverage is measured **locally**, not in CI. The latest numbers are in [COVERAGE.md](COVERAGE.md) in the project root. The team target is **at least 95% of lines**.
+
+To update it, run the tests with the `coverage` profile, then commit `COVERAGE.md` with your change:
+
+```bash
+mvn clean verify -Pcoverage
+git add COVERAGE.md
+```
+
+The `coverage` profile (in `pom.xml`) does two extra things after the tests:
+
+1. **[JaCoCo](https://www.jacoco.org/jacoco/)** records which lines and branches the tests ran, and writes the full report to `target/site/jacoco/index.html`. Open it in a browser to see each class line by line: green ran, red never ran, yellow means only some branches ran. The report isn't committed.
+2. **`newbank.coverage.CoverageMarkdown`** reads that report and the test results, and writes `COVERAGE.md`. It holds the totals, whether the target is met, the number of tests, and a table per package and per class. It lives in the test sources, so it isn't part of the server JAR, and it isn't a test, so Surefire doesn't run it.
+
+Coverage only reports: a low number never fails the build. Plain `mvn verify`, which CI runs, doesn't measure coverage or touch `COVERAGE.md`. Generated files show the date, so commit `COVERAGE.md` only when you mean to update the numbers.
+
+**Left out of the report** (see the `jacoco-maven-plugin` settings in the `coverage` profile):
+
+- `newbank.client.ExampleClient`: the console client, which only copies lines between the keyboard and the socket.
+- `NewBankServer`: the socket accept loop that starts a handler for each connection.
+- `NewBank.Holder`: the one-line singleton holder. Creating it would open the real `customers_database_2.txt`.
+
+The logic those classes call is tested. `NewBankClientHandler`, which runs the login, REGISTER and LOGOUT prompts, *is* counted: it has a package-private constructor that takes the bank and the input and output streams, so `NewBankClientHandlerTest` runs whole sessions without a socket.
+
+**What the remaining lines are:**
+
+- Defensive checks that can't be reached through the commands, such as the "Customer data could not be loaded" checks inside commands. If the customers file can't be loaded, nobody can log in, so those commands are never run.
+- The second save after a failed save (approval or repayment) failing as well.
+
+**Where each feature is tested.** `BankingRulesTest` walks through the ticket's list in one place. The other classes go deeper:
+
+| Feature | Success | Failure cases |
+|---|---|---|
+| Deposit | `BankingRulesTest.Deposit`, `DepositTest` | negative and zero amounts, Inactive and Closed accounts, bad input, failed save |
+| Withdrawal | `BankingRulesTest.Withdrawal`, `WithdrawalTest` | not enough money, negative amounts, Inactive and Closed accounts, concurrent overdrafts |
+| Transfer to another customer | `BankingRulesTest.TransferToAnotherCustomer`, `TransferTest` | not enough money, negative amounts, Inactive sender, Closed or InReview receiver (`AccountStatusTest`), failed save |
+| Transfer between own accounts | `BankingRulesTest.TransferBetweenOwnAccounts`, `TransferTest` | not enough money, same account, receiver still InReview |
+| Loan approval | `BankingRulesTest.LoanApproval`, `LoanAccountTest`, `StaffLoanReviewTest` | payout account Inactive or gone, Closed account, negative amount, 99-account limit (`EdgeCasesTest`), failed save in either file |
+| Loan repayment | `BankingRulesTest.Repayment`, `LoanRepaymentTest` | not enough money, negative and zero amounts, overpaying, Inactive source, already repaid, someone else's loan, failed save in either file |
+| Login, REGISTER, LOGOUT | `NewBankClientHandlerTest`, `NewBankTest` | wrong password, taken username, the old one-line REGISTER, disconnecting at any prompt |
+
 ## How to run the code formatter
 
 ```bash
@@ -141,6 +192,11 @@ java -jar target/newbank-client.jar
 
 | Test class                       | What it checks                                                                                                                                                                                                                                                                                                                                                     |
 |----------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `BankingRulesTest`               | The ticket's checklist in one place: deposit, withdrawal, both kinds of transfer, loan approval and repayment, each with not enough money, negative and zero amounts, and Closed or Inactive accounts. Every failure also checks nothing changed in memory or on disk. |
+| `EdgeCasesTest`                  | Less common paths: missing registration details, blank requests, a file that can't be created, damaged or hand-edited customers and loans files, blank lines in both files, the 99-account limit for Loan accounts, and model checks. |
+| `NewBankClientHandlerTest`       | Whole client sessions without a socket: login, wrong password, staff menu, REGISTER prompts and failures, LOGOUT then another login, disconnecting at every prompt, and read and close errors. |
+| `LoanServiceQueriesTest`         | The loan service's current debt, payment history and active-loan queries, including unknown loans and a missing customer, paying a loan that isn't active, and the loan model getters. |
+| `BankConversionTest`             | The loan code's `Customer` and `Account` made from the bank's: ID, name, balances and every account are copied, a copied account points back to its customer, an account without an owner has none, an account and owner that point at each other are converted once, and a converted customer can take and repay a loan. |
 | `CustomerTest`                   | Password checking with Argon2 hashes, including blank passwords for test customers.                                                                                                                                                                                                                                                                                |
 | `CustomerDatabaseTest`           | JSON save then load gives back the same customers; malformed JSON lines, duplicate account numbers and failed saves throw an error.                                                                                                                                                                                                                                |
 | `NewBankTest`                    | Register (including every `FAIL` reason and passwords with spaces), login, unique IDs across restarts, a damaged file is never overwritten, and a failed save doesn't report `SUCCESS`.                                                                                                                                                                            |
@@ -151,6 +207,7 @@ java -jar target/newbank-client.jar
 | `AccountStatusTest`              | All four statuses survive a restart, new accounts start InReview, missing JSON statuses default to Active, which statuses can send and receive, only empty accounts can be closed, closed accounts cannot be reopened, and a closed type can be opened again as a new account.                                                                                     |
 | `ApproveAccountsTest`            | New accounts appear in `PENDING`, `APPROVE` makes them Active and usable, `REJECT` deletes them but keeps the customer, accounts with money can't be rejected, only InReview accounts can be reviewed, a failed save changes nothing, and customers can't use these commands.                                                                                      |
 | `StaffLoanReviewTest`            | `PENDINGLOANS` lists only Pending loans, `APPROVELOAN` and `REJECTLOAN` change the status the customer sees in `MYLOANS`, decisions survive a restart, only Pending loans can be decided, a failed save leaves the loan Pending, and customers can't use these commands.                                                                                           |
+| `StaffCustomerLookupTest`        | `LOOKUP` finds customers by name, username or account number, shows customer details, accounts, balances and loans, excludes staff users, and rejects customer sessions or empty queries.                                                                                                                                                                           |
 | `StaffTest`                      | The default staff user, roles in the JSON file, the staff menu at login and from `MENU`, `SETSTATUS` (every `FAIL` reason, saving, restarts), and that staff and customers can only use their own commands.                                                                                                                                                        |
 | `TransferTest`                   | Transfers update both balances and histories, invalid amounts and accounts change nothing, a failed save is fully rolled back, and concurrent transfers cannot overdraw.                                                                                                                                                                                           |
 | `LoanAccountTest`                | Approving opens a Loan account owing the amount plus 5% a year, pays the amount into the chosen account as a transaction, shows the rate and term in `SHOWACCOUNTDETAILS`, survives a restart, needs the chosen account to still be Active, stops Loan accounts sending money or being withdrawn from, and undoes everything if either file can't be saved.        |
@@ -159,7 +216,8 @@ java -jar target/newbank-client.jar
 | `WithdrawalTest`                 | Withdrawals decrease balance and return the updated balance, record negative activity, reject inactive/closed/in-review accounts, insufficient funds and invalid inputs, roll back on save failure, and prevent concurrent overdrafts.                                                                                                                             |
 
 `NewBank` has package-private constructors so tests can use a temporary file and a fixed `Clock`. The server itself uses
-`customers_database_2.txt` and the system clock.
+`customers_database_2.txt` and the system clock. `NewBankClientHandler` also has a package-private constructor that takes
+the bank and the input/output streams, so tests can run a session without a socket.
 
 ### Using it
 
@@ -380,6 +438,7 @@ multi-item replies still fit on one line. Commands must match exactly, including
 | `PENDINGLOANS`                                          | `PENDINGLOANS`                                                       | Staff only. Pending loans as `<LoanId> \| <Username> \| <Amount> \| <Months> months \| <AccountNumber>`, separated by `; `, or `No pending loans` | Yes               |
 | `APPROVELOAN <LoanId>`                                  | `APPROVELOAN 1`                                                      | Staff only. `SUCCESS` or `FAIL: <reason>`                                                                                                         | Yes               |
 | `REJECTLOAN <LoanId>`                                   | `REJECTLOAN 1`                                                       | Staff only. `SUCCESS` or `FAIL: <reason>`                                                                                                         | Yes               |
+| `LOOKUP <Query>`                                        | `LOOKUP 00000101`                                                    | Staff only. Customer details, accounts, balances and loans, or `No matching customers` / `FAIL: <reason>`                                         | Yes               |
 | `SHOWMYACCOUNTS`                                        | `SHOWMYACCOUNTS`                                                     | One line of accounts and balances, e.g. `Savings: 1000.0, Cheque: 250.0`, or `No accounts`. Closed accounts are left out.                         | Yes               |
 | `NEWACCOUNT <Type>`                                     | `NEWACCOUNT Savings`                                                 | `SUCCESS`, or `FAIL: <reason>`. Opening balance is always 0 and the status is InReview. Types: Savings, Cheque, Investment.                       | Yes               |
 | `SHOWACTIVITY <AccountType>`                            | `SHOWACTIVITY Savings`                                               | One line of transactions, e.g. `100.0 \| 2026-11-17 \| Bhagy; -20.0 \| 2026-11-18 \| Shop`, or `No transactions` / `FAIL: <reason>`               | Yes               |
@@ -459,7 +518,7 @@ Enter Username
 Enter Password
 > staff123
 Checking Details...
-Log In Successful. Staff menu: PENDING, APPROVE <AccountNumber>, REJECT <AccountNumber>, PENDINGLOANS, APPROVELOAN <LoanId>, REJECTLOAN <LoanId>, SETSTATUS <AccountNumber> <Status>, MENU, LOGOUT
+Log In Successful. Staff menu: PENDING, APPROVE <AccountNumber>, REJECT <AccountNumber>, PENDINGLOANS, APPROVELOAN <LoanId>, REJECTLOAN <LoanId>, LOOKUP <Query>, SETSTATUS <AccountNumber> <Status>, MENU, LOGOUT
 > PENDING
 00000302 | John | Savings
 > APPROVE 00000302
@@ -473,7 +532,8 @@ The menu is one line, like every other reply. `MENU` shows it again, and `LOGOUT
   doesn't keep records of rejected accounts. The customer keeps their login and other accounts, and can apply for that
   type again. Both only work on InReview accounts. Only empty accounts can be rejected. No other account needs changing
   on a rejection, because an InReview account can't send or receive money.
-- **Any customer's account:** staff identify accounts by number, which `PENDING` shows and customers see with
+- **Looking up customers:** `LOOKUP <Query>` searches non-staff customers by full name (including partial matches and spaces), username or exact account number, and displays their details, accounts, balances and loans.
+- **Any customer's account:** staff identify accounts by number, which `PENDING` and `LOOKUP` show and customers see with
   `SHOWACCOUNTDETAILS`.
 - **The rules still apply:** an account with money can't be closed, and a closed account can't be reopened.
 - **Saved first:** `SUCCESS` is only sent once the change is saved; if saving fails, the status is put back.

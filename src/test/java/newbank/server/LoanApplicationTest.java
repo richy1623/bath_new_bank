@@ -194,9 +194,11 @@ class LoanApplicationTest {
 				bank().processRequest(staff, request));
 	}
 
+	// LOANOPERATIONS is handled by LoanClientOperations, alongside APPLYLOAN
 	@Test
-	void oldLoanOperationsCommandIsGone() throws IOException {
-		assertEquals("FAIL: Unknown command", bank().processRequest(alice, "LOANOPERATIONS"));
+	void loanOperationsCommandReachesTheLoanClient() throws IOException {
+		assertEquals("Invalid command. Please provide the correct number of arguments.",
+				bank().processRequest(alice, "LOANOPERATIONS"));
 	}
 
 	// ---- saving and loading ----

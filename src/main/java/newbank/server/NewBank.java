@@ -9,11 +9,13 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 
+import newbank.server.loans.client.LoanClientOperations;
 import newbank.server.loans.models.LoanRequest;
 import newbank.server.loans.services.LoanService;
 
@@ -38,6 +40,8 @@ public class NewBank {
 	private int nextId = 1;
 	private final Clock clock;
 
+	private LoanClientOperations loanClientOperations;
+
 	// account numbers are customer ID * 100 + position, so a 100th account would
 	// get the next customer's first number (closed accounts keep their numbers)
 	private static final int MAX_ACCOUNTS = 99;
@@ -50,7 +54,7 @@ public class NewBank {
 	// other reply
 	static final String STAFF_MENU = "Staff menu: PENDING, APPROVE <AccountNumber>, REJECT <AccountNumber>, "
 			+ "PENDINGLOANS, APPROVELOAN <LoanId>, REJECTLOAN <LoanId>, "
-			+ "SETSTATUS <AccountNumber> <Status>, MENU, LOGOUT";
+			+ "LOOKUP <Query>, SETSTATUS <AccountNumber> <Status>, MENU, LOGOUT";
 
 	// only these account types may be created with NEWACCOUNT
 	private static final String[] VALID_ACCOUNT_TYPES = {"Savings", "Cheque", "Investment"};
@@ -80,6 +84,7 @@ public class NewBank {
 	// temporary file
 	NewBank(String customersFile) {
 		this(customersFile, Clock.systemDefaultZone());
+		loanClientOperations = new LoanClientOperations();
 	}
 
 	NewBank(String customersFile, Clock clock) {
@@ -305,6 +310,9 @@ public class NewBank {
 			}
 			return "PENDINGLOANS".equals(command) ? pendingLoans(parts) : reviewLoan(parts);
 		}
+		if ("LOOKUP".equals(command)) {
+			return isStaff ? lookupCustomer(trimmed) : "FAIL: Only staff can look up customers";
+		}
 		if (isStaff) {
 			return "FAIL: Not a staff command. Type MENU to see the staff menu";
 		}
@@ -329,6 +337,8 @@ public class NewBank {
 				return newAccount(customer, parts);
 			case "SHOWACTIVITY" :
 				return showActivity(customer, parts);
+			case "LOANOPERATIONS" :
+				return loanClientOperations.process(customers.get(customer.getKey()), parts);
 			case "APPLYLOAN" :
 				return applyLoan(customer, parts);
 			case "MYLOANS" :
@@ -397,6 +407,84 @@ public class NewBank {
 			}
 		}
 		return pending.isEmpty() ? "No pending accounts" : String.join("; ", pending.values());
+	}
+
+	// LOOKUP <Query>, staff only: finds non-staff customers by account number,
+	// username or full name (including partial names and spaces) and shows their
+	// details, accounts, balances and loans on one line.
+	private String lookupCustomer(String trimmedRequest) {
+		String query = trimmedRequest.substring("LOOKUP".length()).trim();
+		if (query.isEmpty()) {
+			return "FAIL: Type LOOKUP <Query>, for example LOOKUP 00000101";
+		}
+		String queryLower = query.toLowerCase(Locale.ROOT);
+		TreeMap<Integer, String> matches = new TreeMap<>();
+		for (Map.Entry<String, Customer> entry : customers.entrySet()) {
+			String userName = entry.getKey();
+			Customer customer = entry.getValue();
+			if (customer.isStaff()) {
+				continue;
+			}
+			if (matchesQuery(userName, customer, query, queryLower)) {
+				matches.put(customer.getId(), formatCustomerSummary(userName, customer));
+			}
+		}
+		return matches.isEmpty() ? "No matching customers" : String.join(" || ", matches.values());
+	}
+
+	private boolean matchesQuery(String userName, Customer customer, String query, String queryLower) {
+		for (Account account : customer.getAccounts()) {
+			if (query.equals(account.getAccountNumber())) {
+				return true;
+			}
+		}
+		if (userName.equalsIgnoreCase(query)) {
+			return true;
+		}
+		String fullName = customer.getFullName();
+		return fullName != null && !fullName.trim().isEmpty() && fullName.toLowerCase(Locale.ROOT).contains(queryLower);
+	}
+
+	private String formatCustomerSummary(String userName, Customer customer) {
+		String fullName = (customer.getFullName() == null || customer.getFullName().trim().isEmpty())
+				? "-"
+				: customer.getFullName();
+		String header = "Customer: " + fullName + " (Username: " + userName + ", ID: " + customer.getId() + ")";
+
+		List<String> accountParts = new ArrayList<>();
+		for (Account account : customer.getAccounts()) {
+			String entry = account.getAccountName() + " " + account.getAccountNumber() + " (" + account.getStatus()
+					+ "): " + Account.format(account.balanceAmount());
+			if (account.isLoan()) {
+				String terms = loanTerms(userName, account.getAccountNumber());
+				if (!terms.isEmpty()) {
+					entry += " (" + terms.substring(3).replace(" | ", ", ") + ")";
+				}
+			}
+			accountParts.add(entry);
+		}
+		String accountsSummary = "Accounts: " + (accountParts.isEmpty() ? "None" : String.join("; ", accountParts));
+
+		newbank.server.loans.models.Customer loanCustomer = loanCustomers.get(userName);
+		TreeMap<Long, String> loanParts = new TreeMap<>();
+		if (loanCustomer != null) {
+			for (LoanRequest loan : loanCustomer.getLoanRequests()) {
+				String status = LoanDatabase.status(loan);
+				String details = "#" + loan.getLoanRequestId() + " " + loan.getRequestedAmount().toPlainString();
+				if (loan.isApproved()) {
+					details += " owed " + loan.getCurrentDebt().toPlainString();
+				}
+				if (loan.getTermMonths() != null) {
+					details += " (" + loan.getTermMonths() + " months, " + status + ")";
+				} else {
+					details += " (" + status + ")";
+				}
+				loanParts.put(loan.getLoanRequestId(), details);
+			}
+		}
+		String loansSummary = "Loans: " + (loanParts.isEmpty() ? "None" : String.join("; ", loanParts.values()));
+
+		return header + " | " + accountsSummary + " | " + loansSummary;
 	}
 
 	// APPROVE <AccountNumber> makes an InReview account Active.

@@ -13,9 +13,16 @@ public class NewBankClientHandler extends Thread {
 	private PrintWriter out;
 
 	public NewBankClientHandler(Socket s) throws IOException {
-		bank = NewBank.getBank();
-		in = new BufferedReader(new InputStreamReader(s.getInputStream()));
-		out = new PrintWriter(s.getOutputStream(), true);
+		this(NewBank.getBank(), new BufferedReader(new InputStreamReader(s.getInputStream())),
+				new PrintWriter(s.getOutputStream(), true));
+	}
+
+	// package-private so tests can run a whole session with their own bank (on a
+	// temporary file) and in-memory input and output, without a socket
+	NewBankClientHandler(NewBank bank, BufferedReader in, PrintWriter out) {
+		this.bank = bank;
+		this.in = in;
+		this.out = out;
 	}
 
 	// REGISTER: asks for each detail on its own line, so the full name and password
