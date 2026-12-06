@@ -225,6 +225,11 @@ public class NewBank {
 		return "Log In Successful. What do you want to do?";
 	}
 
+	synchronized boolean isStaff(CustomerID customer) {
+		Customer c = customer == null ? null : customers.get(customer.getKey());
+		return c != null && c.isStaff();
+	}
+
 	// REGISTER: adds a new customer (with no accounts and a unique ID) to the
 	// customers HashMap
 	// and saves it. The client handler asks for each detail on its own line, so

@@ -9,48 +9,68 @@ import java.net.UnknownHostException;
 
 public class ExampleClient extends Thread {
 
-	private Socket server;
-	private PrintWriter bankServerOut;
-	private BufferedReader userInput;
-	private Thread bankServerResponceThread;
+	private final Socket server;
+	private final PrintWriter bankServerOut;
+	private final BufferedReader userInput;
+	private final Thread bankServerResponceThread;
+	private final boolean exitProcessOnClose;
 
 	public ExampleClient(String ip, int port) throws UnknownHostException, IOException {
+		this(ip, port, false);
+	}
+
+	private ExampleClient(String ip, int port, boolean exitProcessOnClose) throws UnknownHostException, IOException {
+		this.exitProcessOnClose = exitProcessOnClose;
 		server = new Socket(ip, port);
 		userInput = new BufferedReader(new InputStreamReader(System.in));
 		bankServerOut = new PrintWriter(server.getOutputStream(), true);
 
-		bankServerResponceThread = new Thread() {
-			private BufferedReader bankServerIn = new BufferedReader(new InputStreamReader(server.getInputStream()));
-			public void run() {
-				try {
-					while (true) {
-						String responce = bankServerIn.readLine();
-						System.out.println(responce);
-					}
-				} catch (IOException e) {
-					e.printStackTrace();
-					return;
+		bankServerResponceThread = new Thread(() -> {
+			try (BufferedReader bankServerIn = new BufferedReader(new InputStreamReader(server.getInputStream()))) {
+				String responce;
+				while ((responce = bankServerIn.readLine()) != null) {
+					System.out.println(responce);
+				}
+			} catch (IOException ignored) {
+				// connection closed
+			} finally {
+				closeServerSocket();
+				if (this.exitProcessOnClose) {
+					System.exit(0);
 				}
 			}
-		};
+		});
+		bankServerResponceThread.setDaemon(true);
 		bankServerResponceThread.start();
 	}
 
+	@Override
 	public void run() {
-		while (true) {
-			try {
-				while (true) {
-					String command = userInput.readLine();
-					bankServerOut.println(command);
-				}
-			} catch (IOException e) {
-				// TODO Auto-generated catch block
-				e.printStackTrace();
+		try {
+			String command;
+			while (!server.isClosed() && (command = userInput.readLine()) != null) {
+				bankServerOut.println(command);
 			}
+		} catch (IOException ignored) {
+			// input closed
+		} finally {
+			closeServerSocket();
 		}
 	}
 
-	public static void main(String[] args) throws UnknownHostException, IOException, InterruptedException {
-		new ExampleClient("localhost", 14002).start();
+	private void closeServerSocket() {
+		try {
+			server.close();
+		} catch (IOException ignored) {
+		}
+	}
+
+	public static void main(String[] args) {
+		try {
+			new ExampleClient("localhost", 14002, true).start();
+		} catch (IOException e) {
+			System.out
+					.println("Could not connect to NewBank server on localhost:14002. Please start the server first.");
+		}
 	}
 }

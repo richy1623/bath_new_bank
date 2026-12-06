@@ -51,6 +51,7 @@ bath_new_bank/
 │       ├── LoanAccountTest.java
 │       ├── LoanApplicationTest.java
 │       ├── LoanRepaymentTest.java
+│       ├── MenuAndInputValidationTest.java
 │       ├── AccountStatusTest.java
 │       ├── ApproveAccountsTest.java
 │       ├── StaffLoanReviewTest.java
@@ -64,7 +65,7 @@ bath_new_bank/
 | Class                        | What it does                                                                                                                                               |
 |------------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `NewBankServer`              | Opens `ServerSocket(14002)` and loops on `accept()`, starting a `NewBankClientHandler` for each connection.                                                |
-| `NewBankClientHandler`       | Runs the register and login prompts, then reads requests in a loop and writes back the replies.                                                            |
+| `NewBankClientHandler`       | Runs numbered Welcome, Customer and Staff menus with input validation, `Back`/`Exit` navigation, and dispatches validated commands to `NewBank`.           |
 | `NewBank`                    | Singleton holding all customers in a `HashMap<String, Customer>`. Handles registration, login and command dispatch; its public methods are `synchronized`. |
 | `CustomerDatabase`           | Serializes customers to and loads them from JSON lines (`customers_database_2.txt` / configured file) using Jackson `JsonMapper`.                                    |
 | `LoanDatabase`               | Saves loan applications to and loads them from `loans_database.txt`.                                                                                       |
@@ -158,6 +159,7 @@ java -jar target/newbank-client.jar
 | `LoanAccountTest`                | Approving opens a Loan account owing the amount plus 5% a year, pays the amount into the chosen account as a transaction, shows the rate and term in `SHOWACCOUNTDETAILS`, survives a restart, needs the chosen account to still be Active, stops Loan accounts sending money or being withdrawn from, and undoes everything if either file can't be saved.        |
 | `LoanRepaymentTest`              | `TRANSFER` and `DEPOSIT Loan` repay a loan and record transactions on both accounts, the last payment closes the Loan account and shows the loan as Repaid, overpaying, repaying someone else's loan and paying a repaid loan are refused, it all survives a restart, a failed save in either file undoes the repayment, and the full apply, approve, repay cycle. |
 | `LoanApplicationTest`            | `APPLYLOAN` saves a Pending application that survives a restart, the amount and term limits, the account must be the customer's own and Active, `MYLOANS` shows only the customer's own loans with their status, a failed save keeps nothing, and a damaged loans file is never overwritten.                                                                       |
+| `MenuAndInputValidationTest`     | Numbered Welcome, Customer and Staff menus, sub-menus with `Back` and `Exit`, re-prompting on letters, negative amounts/IDs and out-of-range inputs, and clean disconnect handling.                                                                                                                                                                                |
 | `WithdrawalTest`                 | Withdrawals decrease balance and return the updated balance, record negative activity, reject inactive/closed/in-review accounts, insufficient funds and invalid inputs, roll back on save failure, and prevent concurrent overdrafts.                                                                                                                             |
 
 `NewBank` has package-private constructors so tests can use a temporary file and a fixed `Clock`. The server itself uses
