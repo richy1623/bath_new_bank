@@ -367,3 +367,26 @@ or FAIL: <reason>, including:
   FAIL: Your details could not be saved, please try again later
 WITHDRAW from a Loan account is always refused:
   FAIL: Loan accounts can't be used for withdrawals
+
+LOANOPERATIONS <Operation> <Arguments>
+Loans are kept in memory only (not saved). Not yet connected in NewBank: no reply for now.
+For any operation, returns "Invalid command. Please provide the correct number of
+arguments." or "Unknown command: <Operation>". Operation names are case-sensitive.
+
+LOANOPERATIONS isActive <LoanId>
+e.g. LOANOPERATIONS isActive 99
+Returns Loan is active (approved, not fully paid), Loan is inactive,
+or Error checking loan status: <reason>
+
+LOANOPERATIONS request <Amount> <InterestRate>
+e.g. LOANOPERATIONS request 1000 5
+Creates a pending loan for the logged-in customer (interest rate in %).
+Returns Operation processed successfully. Here are the details: <loan>
+e.g. ... Loan 102: requested 1000.00, current debt 1000.00, interest rate 5%, status Pending
+or Error requesting loan: <reason>
+
+LOANOPERATIONS studyCredit <LoanId>
+e.g. LOANOPERATIONS studyCredit 102
+Approves a pending loan, making it active.
+Returns Study credit processed successfully for loan request ID: <LoanId>
+or Error processing study credit: <reason>

@@ -22,6 +22,8 @@ public class NewBankClientHandler extends Thread {
 				new PrintWriter(s.getOutputStream(), true), s);
 	}
 
+	// package-private so tests can run a whole session with their own bank (on a
+	// temporary file) and in-memory input and output, without a socket
 	NewBankClientHandler(NewBank bank, BufferedReader in, PrintWriter out) {
 		this(bank, in, out, null);
 	}
@@ -677,7 +679,8 @@ public class NewBankClientHandler extends Thread {
 	private void closeQuietly() {
 		try {
 			in.close();
-		} catch (IOException ignored) {
+		} catch (IOException e) {
+			Thread.currentThread().interrupt();
 		}
 		out.close();
 		if (socket != null) {
