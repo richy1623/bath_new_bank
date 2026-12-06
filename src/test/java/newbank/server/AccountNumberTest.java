@@ -14,8 +14,8 @@ class AccountNumberTest {
 	@Test
 	void newAccountsHaveUniqueNumbersAndDetailsExposeThem() {
 		NewBank bank = new NewBank(dir.resolve("customers.txt").toString());
-		bank.registerCustomer("Alice", "alice", "pw");
-		CustomerID alice = bank.checkLogInDetails("alice", "pw");
+		bank.registerCustomer("Alice", "alice", "Passw0rd1");
+		CustomerID alice = bank.checkLogInDetails("alice", "Passw0rd1");
 		assertEquals("SUCCESS", bank.processRequest(alice, "NEWACCOUNT Savings"));
 		assertEquals("SUCCESS", bank.processRequest(alice, "NEWACCOUNT Cheque"));
 		assertEquals("Savings | 00000501 | InReview | 0.0; Cheque | 00000502 | InReview | 0.0",

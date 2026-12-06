@@ -105,7 +105,7 @@ class AccountStatusTest {
 	@Test
 	void newAccountsStartInReviewAndStayInReviewAfterARestart() {
 		NewBank bank = new NewBank(file().toString());
-		bank.registerCustomer("Alice", "alice", "pw");
+		bank.registerCustomer("Alice", "alice", "Passw0rd1");
 		assertEquals("SUCCESS", bank.processRequest(alice, "NEWACCOUNT Savings"));
 		String expected = "Savings | 00000501 | InReview | 0.0";
 		assertEquals(expected, bank.processRequest(alice, "SHOWACCOUNTDETAILS"));
