@@ -1,5 +1,25 @@
 This document details the protocol for interacting with the NewBank server.
 
+INTERACTIVE CLIENT MENUS (NewBankClientHandler)
+When connecting via ExampleClient (or nc localhost 14002), NewBankClientHandler guides
+users through consecutive numbered menus with input validation:
+  - Welcome Menu:  1. Log in | 2. Register | 3. Exit
+  - Customer Menu: 1. View accounts summary | 2. View account details | 3. Open a new account
+                   4. View account activity | 5. Deposit money | 6. Withdraw money
+                   7. Transfer money | 8. Apply for a loan | 9. View my loans
+                   10. Log out | 11. Exit
+  - Staff Menu:    1. View pending accounts | 2. Approve an account | 3. Reject an account
+                   4. View pending loans | 5. Approve a loan | 6. Reject a loan
+                   7. Change account status | 8. Look up a customer
+                   9. Log out | 10. Exit
+Nested sub-menus (account type and account status selection) use consecutive numbers ending
+with Back and Exit (e.g. 4. Back | 5. Exit), and text/number prompts inside actions accept
+BACK to go back or EXIT to close the session.
+Entering letters where a number is expected, negative amounts/IDs, or out-of-range choices
+prints a clear error message and asks again without crashing or ending the session.
+NewBankClientHandler translates completed menu selections into the underlying NewBank
+commands documented below.
+
 REGISTER
 Type REGISTER on its own at the "Enter Username" prompt, before logging in.
 The server then asks for each detail on its own line:
