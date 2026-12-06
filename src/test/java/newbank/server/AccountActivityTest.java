@@ -57,8 +57,8 @@ class AccountActivityTest {
 	void openingRecordAndZeroBalanceSurviveRestart() {
 		Clock fixedClock = Clock.fixed(Instant.parse("2026-01-02T12:00:00Z"), ZoneOffset.UTC);
 		NewBank bank = new NewBank(file(), fixedClock);
-		assertEquals("SUCCESS", bank.registerCustomer("Alice", "alice", "pw"));
-		CustomerID id = bank.checkLogInDetails("alice", "pw");
+		assertEquals("SUCCESS", bank.registerCustomer("Alice", "alice", "Passw0rd1"));
+		CustomerID id = bank.checkLogInDetails("alice", "Passw0rd1");
 		assertEquals("SUCCESS", bank.processRequest(id, "NEWACCOUNT Savings"));
 		String activity = bank.processRequest(id, "SHOWACTIVITY Savings");
 		assertEquals("0.0 | 2026-01-02 | Opening", activity);
@@ -71,8 +71,8 @@ class AccountActivityTest {
 	@Test
 	void failedOpeningPreservesMemoryAndSavedFile() throws IOException {
 		NewBank bank = new NewBank(file());
-		assertEquals("SUCCESS", bank.registerCustomer("Alice", "alice", "pw"));
-		CustomerID id = bank.checkLogInDetails("alice", "pw");
+		assertEquals("SUCCESS", bank.registerCustomer("Alice", "alice", "Passw0rd1"));
+		CustomerID id = bank.checkLogInDetails("alice", "Passw0rd1");
 		String before = Files.readString(Path.of(file()));
 		Path path = Path.of(file());
 		try {

@@ -146,7 +146,7 @@ class StaffTest {
 	@Test
 	void registerAlwaysCreatesACustomer() throws IOException {
 		NewBank bank = bank();
-		assertEquals("SUCCESS", bank.registerCustomer("Carol", "carol", "pw"));
+		assertEquals("SUCCESS", bank.registerCustomer("Carol", "carol", "Passw0rd1"));
 		assertEquals("FAIL: Only staff can change account statuses",
 				bank.processRequest(new CustomerID("carol"), "SETSTATUS 00000101 Active"));
 		assertFalse(new CustomerDatabase(file().toString()).load().get("carol").isStaff());

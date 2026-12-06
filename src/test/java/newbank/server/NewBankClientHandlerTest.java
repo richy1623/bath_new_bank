@@ -88,17 +88,17 @@ class NewBankClientHandlerTest {
 
 	@Test
 	void registerAsksForEachDetailAndTheNewCustomerCanLogIn() {
-		String shown = session("REGISTER", "Carol Test", "carol", "my secret pw", "carol", "my secret pw",
+		String shown = session("REGISTER", "Carol Test", "carol", "My Secret Pass1", "carol", "My Secret Pass1",
 				"SHOWMYACCOUNTS");
 		assertEquals(lines("Enter Username", "Enter Full Name", "Enter Username", "Enter Password", "SUCCESS",
 				"Enter Username", "Enter Password", "Checking Details...", "Log In Successful. What do you want to do?",
 				"No accounts"), shown);
-		assertNotNull(bank.checkLogInDetails("carol", "my secret pw"));
+		assertNotNull(bank.checkLogInDetails("carol", "My Secret Pass1"));
 	}
 
 	@Test
 	void registerWithSpacesAroundTheCommandStillWorks() {
-		assertTrue(session("  REGISTER  ", "Carol Test", "carol", "pw").contains("SUCCESS"));
+		assertTrue(session("  REGISTER  ", "Carol Test", "carol", "Passw0rd1").contains("SUCCESS"));
 	}
 
 	@Test
@@ -106,7 +106,7 @@ class NewBankClientHandlerTest {
 		assertEquals(
 				lines("Enter Username", "Enter Full Name", "Enter Username", "Enter Password",
 						"FAIL: Username John is already taken", "Enter Username"),
-				session("REGISTER", "Someone", "John", "pw"));
+				session("REGISTER", "Someone", "John", "Passw0rd1"));
 	}
 
 	@Test

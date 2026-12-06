@@ -50,8 +50,8 @@ class NewBankTest {
 
 	@Test
 	void registeredCustomerCanLogIn() {
-		assertEquals("SUCCESS", bank.registerCustomer("Alice Smith", "asmith", "secret"));
-		CustomerID id = bank.checkLogInDetails("asmith", "secret");
+		assertEquals("SUCCESS", bank.registerCustomer("Alice Smith", "asmith", "Passw0rd1"));
+		CustomerID id = bank.checkLogInDetails("asmith", "Passw0rd1");
 		assertNotNull(id);
 		assertEquals("asmith", id.getKey());
 		assertNull(bank.checkLogInDetails("asmith", "wrong"));
@@ -59,55 +59,56 @@ class NewBankTest {
 
 	@Test
 	void passwordCanContainSpaces() {
-		assertEquals("SUCCESS", bank.registerCustomer("Alice Smith", "asmith", "my secret pass"));
-		assertNotNull(bank.checkLogInDetails("asmith", "my secret pass"));
+		assertEquals("SUCCESS", bank.registerCustomer("Alice Smith", "asmith", "My Secret Pass1"));
+		assertNotNull(bank.checkLogInDetails("asmith", "My Secret Pass1"));
 		assertNull(bank.checkLogInDetails("asmith", "pass"));
 	}
 
 	@Test
 	void newCustomerHasNoAccounts() {
-		bank.registerCustomer("Alice Smith", "asmith", "secret");
+		bank.registerCustomer("Alice Smith", "asmith", "Passw0rd1");
 		assertEquals("No accounts", bank.processRequest(new CustomerID("asmith"), "SHOWMYACCOUNTS"));
 	}
 
 	@Test
 	void duplicateUsernameFailsWithReason() {
-		bank.registerCustomer("Alice Smith", "asmith", "secret");
+		bank.registerCustomer("Alice Smith", "asmith", "Passw0rd1");
 		assertEquals("FAIL: Username asmith is already taken",
-				bank.registerCustomer("Another Alice", "asmith", "other"));
-		assertEquals("FAIL: Username Bhagy is already taken", bank.registerCustomer("B", "Bhagy", "x"));
+				bank.registerCustomer("Another Alice", "asmith", "Passw0rd1"));
+		assertEquals("FAIL: Username Bhagy is already taken", bank.registerCustomer("B", "Bhagy", "Passw0rd1"));
 	}
 
 	@Test
 	void invalidDetailsFailWithReason() {
-		assertEquals("FAIL: Full name cannot be empty", bank.registerCustomer("  ", "asmith", "secret"));
-		assertEquals("FAIL: Username cannot be empty or contain spaces", bank.registerCustomer("Alice", "", "secret"));
+		assertEquals("FAIL: Full name cannot be empty", bank.registerCustomer("  ", "asmith", "Passw0rd1"));
 		assertEquals("FAIL: Username cannot be empty or contain spaces",
-				bank.registerCustomer("Alice", "a smith", "secret"));
+				bank.registerCustomer("Alice", "", "Passw0rd1"));
+		assertEquals("FAIL: Username cannot be empty or contain spaces",
+				bank.registerCustomer("Alice", "a smith", "Passw0rd1"));
 		assertEquals("FAIL: Password cannot be empty", bank.registerCustomer("Alice", "asmith", ""));
 		assertEquals("FAIL: Full name, username and password cannot contain file separators (, ; # | ~ :)",
-				bank.registerCustomer("Smith, Alice", "asmith", "secret"));
+				bank.registerCustomer("Smith, Alice", "asmith", "Passw0rd1"));
 		assertEquals("FAIL: Full name, username and password cannot contain file separators (, ; # | ~ :)",
-				bank.registerCustomer("Alice", "asmith", "se,cret"));
+				bank.registerCustomer("Alice", "asmith", "Pa,ssw0rd1"));
 		// none of the failed attempts created the customer
-		assertNull(bank.checkLogInDetails("asmith", "secret"));
+		assertNull(bank.checkLogInDetails("asmith", "Passw0rd1"));
 	}
 
 	// ---- saving, IDs and restarts ----
 
 	@Test
 	void registeredCustomerSurvivesRestart() {
-		bank.registerCustomer("Alice Smith", "asmith", "secret");
+		bank.registerCustomer("Alice Smith", "asmith", "Passw0rd1");
 		NewBank restarted = new NewBank(customersFile);
-		assertNotNull(restarted.checkLogInDetails("asmith", "secret"));
+		assertNotNull(restarted.checkLogInDetails("asmith", "Passw0rd1"));
 		assertNotNull(restarted.checkLogInDetails("Bhagy", ""));
 	}
 
 	@Test
 	void idsAreUniqueAndContinueAfterRestart() {
-		bank.registerCustomer("Alice Smith", "asmith", "secret"); // gets ID 5 (test customers are 1-3, Staff is 4)
+		bank.registerCustomer("Alice Smith", "asmith", "Passw0rd1"); // gets ID 5 (test customers are 1-3, Staff is 4)
 		NewBank restarted = new NewBank(customersFile);
-		restarted.registerCustomer("Tom Lee", "tlee", "pw"); // must get ID 6, not reuse an ID
+		restarted.registerCustomer("Tom Lee", "tlee", "Passw0rd1"); // must get ID 6, not reuse an ID
 		assertEquals(restarted.getNextId(), 7);
 	}
 
@@ -118,7 +119,7 @@ class NewBankTest {
 		NewBank broken = new NewBank(customersFile);
 
 		assertEquals("FAIL: Customer data could not be loaded, so new customers cannot be saved right now",
-				broken.registerCustomer("Alice Smith", "asmith", "secret"));
+				broken.registerCustomer("Alice Smith", "asmith", "Passw0rd1"));
 		// the file still holds exactly what was there, so nothing was lost
 		assertEquals(damaged, Files.readString(Path.of(customersFile)));
 	}
@@ -130,10 +131,10 @@ class NewBankTest {
 			Files.delete(file);
 			Files.createDirectory(file); // saving over a directory fails on every OS
 			assertEquals("FAIL: Your details could not be saved, please try again later",
-					bank.registerCustomer("Alice Smith", "asmith", "secret"));
+					bank.registerCustomer("Alice Smith", "asmith", "Passw0rd1"));
 			// the customer was taken back out, so they can't log in to an account that
 			// would vanish
-			assertNull(bank.checkLogInDetails("asmith", "secret"));
+			assertNull(bank.checkLogInDetails("asmith", "Passw0rd1"));
 		} finally {
 			Files.deleteIfExists(file);
 		}
@@ -143,7 +144,7 @@ class NewBankTest {
 
 	@Test
 	void customerCanCreateMultipleAccountTypesWithOpeningBalance() {
-		bank.registerCustomer("Alice Smith", "asmith", "secret");
+		bank.registerCustomer("Alice Smith", "asmith", "Passw0rd1");
 		CustomerID id = new CustomerID("asmith");
 		assertEquals("SUCCESS", bank.processRequest(id, "NEWACCOUNT Savings"));
 		assertEquals("SUCCESS", bank.processRequest(id, "NEWACCOUNT Cheque"));
@@ -156,7 +157,7 @@ class NewBankTest {
 
 	@Test
 	void newAccountRejectsInvalidOrDuplicateType() {
-		bank.registerCustomer("Alice Smith", "asmith", "secret");
+		bank.registerCustomer("Alice Smith", "asmith", "Passw0rd1");
 		CustomerID id = new CustomerID("asmith");
 		assertEquals("FAIL: Account type must be Savings, Cheque or Investment",
 				bank.processRequest(id, "NEWACCOUNT Main"));

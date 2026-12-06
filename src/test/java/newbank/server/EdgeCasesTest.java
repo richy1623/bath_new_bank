@@ -92,7 +92,7 @@ class EdgeCasesTest {
 		Files.writeString(loansFile(), "1,Bhagy,500.00,500.00,0.05,12,00000101,PENDING,\n");
 		NewBank broken = restart();
 		assertEquals("FAIL: Customer data could not be loaded, so new customers cannot be saved right now",
-				broken.registerCustomer("Carol", "carol", "pw"));
+				broken.registerCustomer("Carol", "carol", "Passw0rd1"));
 		assertEquals("this is not a customer\n", Files.readString(customersFile()));
 		assertEquals("1,Bhagy,500.00,500.00,0.05,12,00000101,PENDING,\n", Files.readString(loansFile()));
 	}
@@ -102,7 +102,7 @@ class EdgeCasesTest {
 		Files.writeString(customersFile(), "\n" + Files.readString(customersFile()) + "\n   \n");
 		NewBank restarted = restart();
 		assertEquals("Savings: 1000.0", restarted.processRequest(bhagy, "SHOWMYACCOUNTS"));
-		assertEquals("SUCCESS", restarted.registerCustomer("Carol", "carol", "pw"));
+		assertEquals("SUCCESS", restarted.registerCustomer("Carol", "carol", "Passw0rd1"));
 	}
 
 	@Test
@@ -152,7 +152,7 @@ class EdgeCasesTest {
 	@Test
 	void loanAccountCannotBeOpenedWhenTheCustomerHas99Accounts() {
 		CustomerID carol = new CustomerID("carol");
-		assertEquals("SUCCESS", bank.registerCustomer("Carol", "carol", "pw")); // ID 5
+		assertEquals("SUCCESS", bank.registerCustomer("Carol", "carol", "Passw0rd1")); // ID 5
 		bank.processRequest(carol, "NEWACCOUNT Savings");
 		bank.processRequest(staff, "APPROVE 00000501");
 		bank.processRequest(carol, "DEPOSIT Savings 10");
