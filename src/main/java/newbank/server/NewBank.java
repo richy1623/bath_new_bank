@@ -250,6 +250,12 @@ public class NewBank {
 		if (password.isEmpty()) {
 			return "FAIL: Password cannot be empty";
 		}
+
+		java.util.List<String> passwordErrors = PasswordSecurity.validate(password);
+		if (!passwordErrors.isEmpty()) {
+			return "FAIL: Password is not secure enough: " + String.join(" ", passwordErrors);
+		}
+
 		// reject every delimiter used by the plain-text customer and transaction format
 		if (containsFileSeparator(fullName) || containsFileSeparator(userName) || containsFileSeparator(password)) {
 			return "FAIL: Full name, username and password cannot contain file separators (, ; # | ~ :)";
