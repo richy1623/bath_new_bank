@@ -9,6 +9,7 @@ import java.io.Reader;
 import java.io.StringReader;
 import java.io.StringWriter;
 import java.nio.file.Path;
+import java.util.HashMap;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -21,14 +22,16 @@ class NewBankClientHandlerTest {
 	@TempDir
 	Path dir;
 
+	private Path customersFile;
 	private NewBank bank;
 
 	@BeforeEach
 	void setUp() {
-		bank = new NewBank(dir.resolve("customers.txt").toString());
+		customersFile = dir.resolve("customers.txt");
+		bank = new NewBank(customersFile.toString());
 	}
 
-	// what the client sees, one reply per line; the input ends after the last line
+	// what the client sees; the input ends after the last line
 	private String session(String... typed) {
 		String input = typed.length == 0 ? "" : String.join("\n", typed) + "\n";
 		return session(new StringReader(input));
@@ -40,86 +43,115 @@ class NewBankClientHandlerTest {
 		return shown.toString().replace("\r\n", "\n");
 	}
 
-	private static String lines(String... lines) {
-		return String.join("\n", lines) + "\n";
-	}
-
 	// ---- logging in, using the bank, logging out ----
 
 	@Test
 	void customerLogsInUsesTheBankAndLogsOut() {
-		assertEquals(
-				lines("Enter Username", "Enter Password", "Checking Details...",
-						"Log In Successful. What do you want to do?", "Cheque: 250.0",
-						"Log Out Successful. Goodbye John.", "Enter Username"),
-				session("John", "", "SHOWMYACCOUNTS", "LOGOUT"));
+		String shown = session("1", "John", "", "1", "10", "3");
+		assertTrue(shown.contains("Log In Successful.\n=== Customer Menu ==="));
+		assertTrue(shown.contains("Cheque: 250.0"));
+		assertTrue(shown.contains("Log Out Successful. Goodbye John.\n=== Welcome to NewBank ==="));
+		assertTrue(shown.endsWith("Goodbye!\n"));
 	}
 
 	@Test
-	void wrongPasswordAsksAgain() {
-		assertEquals(lines("Enter Username", "Enter Password", "Checking Details...",
-				"Log In Failed. Please try again.", "Enter Username", "Enter Password", "Checking Details...",
-				"Log In Successful. What do you want to do?"), session("John", "wrong", "John", ""));
+	void wrongPasswordReturnsToWelcomeMenuAndAllowsRetry() {
+		String shown = session("1", "John", "wrong", "1", "John", "", "11");
+		assertTrue(shown.contains("Log In Failed. Please try again.\n=== Welcome to NewBank ==="));
+		assertTrue(shown.contains("Log In Successful.\n=== Customer Menu ==="));
 	}
 
 	@Test
 	void unknownUserCannotLogIn() {
-		assertTrue(session("nobody", "pw").contains("Log In Failed. Please try again."));
+		assertTrue(session("1", "nobody", "pw").contains("Log In Failed. Please try again."));
+	}
+
+	@Test
+	void existingUsersWithBackOrExitUsernamesAndPasswordsCanLogIn() throws IOException {
+		CustomerDatabase db = new CustomerDatabase(customersFile.toString());
+		HashMap<String, Customer> saved = db.load();
+
+		Customer backUser = new Customer(10, "Back Customer", "exit", "back");
+		backUser.addAccount(new Account("Savings", 300.0));
+		saved.put("back", backUser);
+
+		Customer exitUser = new Customer(11, "Exit Customer", "BACK", "EXIT");
+		exitUser.addAccount(new Account("Cheque", 450.0));
+		saved.put("EXIT", exitUser);
+
+		db.save(saved);
+		bank = new NewBank(customersFile.toString());
+
+		String shown = session(
+				// Log in as "back" with password "exit"
+				"1", "back", "exit", "1", "10",
+				// Log in as "EXIT" with password "BACK"
+				"1", "EXIT", "BACK", "1", "10",
+				// Log in as Staff and look up both "back" and "EXIT"
+				"1", "Staff", "staff123", "8", "back", "8", "EXIT", "9", "3");
+
+		assertTrue(shown.contains("Savings: 300.0"));
+		assertTrue(shown.contains("Log Out Successful. Goodbye back."));
+		assertTrue(shown.contains("Cheque: 450.0"));
+		assertTrue(shown.contains("Log Out Successful. Goodbye EXIT."));
+		assertTrue(shown.contains("Customer: Back Customer (Username: back, ID: 10)"));
+		assertTrue(shown.contains("Customer: Exit Customer (Username: EXIT, ID: 11)"));
+		assertTrue(shown.endsWith("Goodbye!\n"));
 	}
 
 	@Test
 	void staffSeeTheStaffMenuAtLogin() {
-		assertTrue(session("Staff", "staff123").contains("Log In Successful. " + NewBank.STAFF_MENU + "\n"));
+		String shown = session("1", "Staff", "staff123", "10");
+		assertTrue(shown.contains("Log In Successful.\n=== Staff Menu ==="));
+		assertTrue(shown.contains("8. Look up a customer"));
 	}
 
 	@Test
 	void afterLogoutAnotherCustomerCanLogInOnTheSameConnection() {
-		String shown = session("John", "", "LOGOUT", "Bhagy", "", "SHOWMYACCOUNTS", "LOGOUT");
-		assertTrue(shown.contains("Goodbye John."));
-		assertTrue(shown.contains("Savings: 1000.0\nLog Out Successful. Goodbye Bhagy."));
+		String shown = session("1", "John", "", "10", "1", "Bhagy", "", "1", "10", "3");
+		assertTrue(shown.contains("Log Out Successful. Goodbye John."));
+		assertTrue(shown.contains("Savings: 1000.0"));
+		assertTrue(shown.contains("Log Out Successful. Goodbye Bhagy."));
 	}
 
 	@Test
 	void requestsAreAnsweredByTheBank() {
-		assertTrue(session("John", "", "HELLO").endsWith("FAIL: Unknown command\n"));
+		assertTrue(session("1", "John", "", "2", "11").contains("Cheque | 00000301 | Active | 250.0"));
 	}
 
 	// ---- REGISTER ----
 
 	@Test
 	void registerAsksForEachDetailAndTheNewCustomerCanLogIn() {
-		String shown = session("REGISTER", "Carol Test", "carol", "My Secret Pass1", "carol", "My Secret Pass1",
-				"SHOWMYACCOUNTS");
-		assertEquals(lines("Enter Username", "Enter Full Name", "Enter Username", "Enter Password", "SUCCESS",
-				"Enter Username", "Enter Password", "Checking Details...", "Log In Successful. What do you want to do?",
-				"No accounts"), shown);
+		String shown = session("2", "Carol Test", "carol", "My Secret Pass1", "1", "carol", "My Secret Pass1", "1",
+				"11");
+		assertTrue(shown.contains("SUCCESS"));
+		assertTrue(shown.contains("No accounts"));
 		assertNotNull(bank.checkLogInDetails("carol", "My Secret Pass1"));
 	}
 
 	@Test
-	void registerWithSpacesAroundTheCommandStillWorks() {
-		assertTrue(session("  REGISTER  ", "Carol Test", "carol", "Passw0rd1").contains("SUCCESS"));
+	void registerWithSpacesAroundTheChoiceStillWorks() {
+		assertTrue(session("  2  ", "Carol Test", "carol", "Passw0rd1", "3").contains("SUCCESS"));
 	}
 
 	@Test
-	void failedRegistrationShowsTheReasonAndAsksAgain() {
-		assertEquals(
-				lines("Enter Username", "Enter Full Name", "Enter Username", "Enter Password",
-						"FAIL: Username John is already taken", "Enter Username"),
-				session("REGISTER", "Someone", "John", "Passw0rd1"));
+	void failedRegistrationShowsTheReasonAndReturnsToWelcomeMenu() {
+		String shown = session("2", "Someone", "John", "Passw0rd1", "3");
+		assertTrue(shown.contains("FAIL: Username John is already taken\n=== Welcome to NewBank ==="));
 	}
 
 	@Test
-	void oldOneLineRegisterIsExplained() {
-		assertEquals(lines("Enter Username", "FAIL: Type REGISTER on its own and you will be asked for each detail",
-				"Enter Username"), session("REGISTER Carol carol pw"));
-		assertNull(bank.checkLogInDetails("carol", "pw"));
+	void nonNumericWelcomeInputIsExplainedAndReAsked() {
+		String shown = session("REGISTER Carol carol Passw0rd1", "3");
+		assertTrue(shown.contains("Invalid choice: please enter a number from 1 to 3:"));
+		assertNull(bank.checkLogInDetails("carol", "Passw0rd1"));
 	}
 
 	// ---- the client disconnecting at any point ----
 
 	@ParameterizedTest
-	@ValueSource(strings = {"", "John", "REGISTER", "REGISTER|Carol", "REGISTER|Carol|carol", "John|", "John||LOGOUT"})
+	@ValueSource(strings = {"", "1", "1|John", "2", "2|Carol", "2|Carol|carol", "1|John|", "1|John||10"})
 	void disconnectingAtAnyPromptEndsTheSessionQuietly(String typed) {
 		String[] lines = typed.isEmpty() ? new String[0] : typed.split("\\|", -1);
 		assertDoesNotThrow(() -> session(lines));
@@ -141,7 +173,7 @@ class NewBankClientHandlerTest {
 			public void close() {
 			}
 		};
-		assertEquals("Enter Username\n", session(broken));
+		assertTrue(session(broken).startsWith("=== Welcome to NewBank ===\n"));
 	}
 
 	@Test
@@ -157,7 +189,7 @@ class NewBankClientHandlerTest {
 				throw new IOException("close failed (test)");
 			}
 		};
-		assertEquals("Enter Username\n", session(closeThrowsIo));
+		assertTrue(session(closeThrowsIo).startsWith("=== Welcome to NewBank ===\n"));
 		// the handler marks its thread as interrupted after a close error; clear it so
 		// later tests on this thread aren't affected
 		assertTrue(Thread.interrupted());
