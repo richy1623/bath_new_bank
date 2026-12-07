@@ -157,22 +157,28 @@ class MenuAndInputValidationTest {
 	}
 
 	@Test
-	void registerFlowValidatesInputsSupportsBackAndExitFromSubMenus() {
+	void registerFlowValidatesInputsLiteralsAndSubMenusSupportBackAndExit() {
 		NewBank bank = newBank();
 		String out = runSession(bank,
-				// Start Register then go BACK at Username
-				"2", "Alice Smith", "BACK",
-				// Complete Register (retrying empty name, spaced username, empty password)
-				"2", "   ", "Alice Smith", "bad user", "asmith", "", "my secret",
+				// Register a user whose full name is "Back" and username is "exit" (treated
+				// literally, not as navigation keywords)
+				"2", "Back", "exit", "BackExit1",
+				// Complete another registration (retrying empty name, spaced username, empty
+				// password)
+				"2", "   ", "Alice Smith", "bad user", "asmith", "", "My Secret Pass1",
+				// Log in as "exit", view summary (No accounts), log out
+				"1", "exit", "BackExit1", "1", "10",
 				// Log in as asmith, open Open Account sub-menu (1..3, 4. Back, 5. Exit), choose
 				// 5 (Exit) straight from sub-menu
-				"1", "asmith", "my secret", "3", "5");
+				"1", "asmith", "My Secret Pass1", "3", "5");
 
 		assertTrue(out.contains("Full name cannot be empty. Please try again."));
 		assertTrue(out.contains("Invalid username: username cannot contain spaces. Please try again."));
 		assertTrue(out.contains("Password cannot be empty. Please try again."));
 		assertTrue(out.contains("SUCCESS"));
-		assertNotNull(bank.checkLogInDetails("asmith", "my secret"));
+		assertNotNull(bank.checkLogInDetails("exit", "BackExit1"));
+		assertNotNull(bank.checkLogInDetails("asmith", "My Secret Pass1"));
+		assertTrue(out.contains("Log Out Successful. Goodbye exit."));
 		assertTrue(out.endsWith("Goodbye!\n") || out.endsWith("Goodbye!\r\n"));
 	}
 

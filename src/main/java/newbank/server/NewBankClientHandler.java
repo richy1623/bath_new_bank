@@ -52,23 +52,12 @@ public class NewBankClientHandler extends Thread {
 					return;
 				}
 				if (choice == 2) {
-					Outcome regOutcome = register();
-					if (regOutcome == Outcome.EXIT) {
+					if (register() == Outcome.EXIT) {
 						return;
 					}
 					continue;
 				}
-				CustomerID customer = logIn();
-				if (customer == null) {
-					return;
-				}
-				if (BACK_TOKEN.equals(customer.getKey())) {
-					continue;
-				}
-				Outcome sessionOutcome = bank.isStaff(customer)
-						? runStaffSession(customer)
-						: runCustomerSession(customer);
-				if (sessionOutcome == Outcome.EXIT) {
+				if (handleLogin() == Outcome.EXIT) {
 					return;
 				}
 			}
@@ -88,30 +77,18 @@ public class NewBankClientHandler extends Thread {
 	}
 
 	private Outcome register() throws IOException {
-		String fullName = readNonEmptyText("Enter Full Name (or type BACK to go back, EXIT to exit):",
-				"Full name cannot be empty. Please try again.");
-		if (fullName == null || EXIT_TOKEN.equals(fullName)) {
-			if (EXIT_TOKEN.equals(fullName)) {
-				out.println("Goodbye!");
-			}
+		String fullName = readLiteralNonEmptyText("Enter Full Name:", "Full name cannot be empty. Please try again.",
+				true);
+		if (fullName == null) {
 			return Outcome.EXIT;
-		}
-		if (BACK_TOKEN.equals(fullName)) {
-			return Outcome.BACK;
 		}
 
 		String userName;
 		while (true) {
-			userName = readNonEmptyText("Enter Username (no spaces, or type BACK to go back, EXIT to exit):",
-					"Username cannot be empty. Please try again.");
-			if (userName == null || EXIT_TOKEN.equals(userName)) {
-				if (EXIT_TOKEN.equals(userName)) {
-					out.println("Goodbye!");
-				}
+			userName = readLiteralNonEmptyText("Enter Username (no spaces):",
+					"Username cannot be empty. Please try again.", true);
+			if (userName == null) {
 				return Outcome.EXIT;
-			}
-			if (BACK_TOKEN.equals(userName)) {
-				return Outcome.BACK;
 			}
 			if (userName.contains(" ")) {
 				out.println("Invalid username: username cannot contain spaces. Please try again.");
@@ -120,65 +97,46 @@ public class NewBankClientHandler extends Thread {
 			break;
 		}
 
-		String password = readNonEmptyText("Enter Password (or type BACK to go back, EXIT to exit):",
-				"Password cannot be empty. Please try again.", false);
-		if (password == null || EXIT_TOKEN.equals(password)) {
-			if (EXIT_TOKEN.equals(password)) {
-				out.println("Goodbye!");
-			}
+		String password = readLiteralNonEmptyText("Enter Password:", "Password cannot be empty. Please try again.",
+				false);
+		if (password == null) {
 			return Outcome.EXIT;
-		}
-		if (BACK_TOKEN.equals(password)) {
-			return Outcome.BACK;
 		}
 
 		out.println(bank.registerCustomer(fullName, userName, password));
 		return Outcome.CONTINUE;
 	}
 
-	// Returns authenticated CustomerID, CustomerID(BACK_TOKEN) on Back, or null on
-	// disconnect/Exit.
-	private CustomerID logIn() throws IOException {
+	private Outcome handleLogin() throws IOException {
+		String trimmedUser;
 		while (true) {
-			out.println("Enter Username (or type BACK to go back, EXIT to exit):");
+			out.println("Enter Username:");
 			String rawUser = in.readLine();
 			if (rawUser == null) {
-				return null;
+				return Outcome.EXIT;
 			}
-			String trimmedUser = rawUser.trim();
-			if (trimmedUser.equalsIgnoreCase("EXIT")) {
-				out.println("Goodbye!");
-				return null;
-			}
-			if (trimmedUser.equalsIgnoreCase("BACK")) {
-				return new CustomerID(BACK_TOKEN);
-			}
+			trimmedUser = rawUser.trim();
 			if (trimmedUser.isEmpty()) {
 				out.println("Username cannot be empty. Please try again.");
 				continue;
 			}
-
-			out.println("Enter Password (or type BACK to go back, EXIT to exit):");
-			String password = in.readLine();
-			if (password == null) {
-				return null;
-			}
-			if (password.trim().equalsIgnoreCase("EXIT")) {
-				out.println("Goodbye!");
-				return null;
-			}
-			if (password.trim().equalsIgnoreCase("BACK")) {
-				return new CustomerID(BACK_TOKEN);
-			}
-
-			out.println("Checking Details...");
-			CustomerID customer = bank.checkLogInDetails(trimmedUser, password);
-			if (customer != null) {
-				out.println("Log In Successful.");
-				return customer;
-			}
-			out.println("Log In Failed. Please try again.");
+			break;
 		}
+
+		out.println("Enter Password:");
+		String password = in.readLine();
+		if (password == null) {
+			return Outcome.EXIT;
+		}
+
+		out.println("Checking Details...");
+		CustomerID customer = bank.checkLogInDetails(trimmedUser, password);
+		if (customer == null) {
+			out.println("Log In Failed. Please try again.");
+			return Outcome.BACK;
+		}
+		out.println("Log In Successful.");
+		return bank.isStaff(customer) ? runStaffSession(customer) : runCustomerSession(customer);
 	}
 
 	private Outcome runCustomerSession(CustomerID customer) throws IOException {
@@ -239,7 +197,7 @@ public class NewBankClientHandler extends Thread {
 			case 5 : {
 				String type = chooseAccountType("=== Deposit: Choose Account ===", true);
 				if (type == null || EXIT_TOKEN.equals(type)) {
-					return EXIT_TOKEN.equals(type) ? Outcome.EXIT : Outcome.EXIT;
+					return Outcome.EXIT;
 				}
 				if (BACK_TOKEN.equals(type)) {
 					return Outcome.BACK;
@@ -395,13 +353,13 @@ public class NewBankClientHandler extends Thread {
 						() -> out.println(bank.processRequest(staff, "SETSTATUS " + accNum + " " + status)));
 			}
 			case 8 : {
-				String query = readNonEmptyText(
-						"Enter customer name, username, or account number (or type BACK to go back, EXIT to exit):",
-						"Search query cannot be empty. Please try again.");
-				if (EXIT_TOKEN.equals(query)) {
-					out.println("Goodbye!");
+				String query = readLiteralNonEmptyText("Enter customer name, username, or account number:",
+						"Search query cannot be empty. Please try again.", true);
+				if (query == null) {
+					return Outcome.EXIT;
 				}
-				return dispatchIfSelected(query, () -> out.println(bank.processRequest(staff, "LOOKUP " + query)));
+				out.println(bank.processRequest(staff, "LOOKUP " + query));
+				return Outcome.CONTINUE;
 			}
 			default :
 				return Outcome.CONTINUE;
@@ -650,29 +608,19 @@ public class NewBankClientHandler extends Thread {
 		}
 	}
 
-	private String readNonEmptyText(String prompt, String emptyError) throws IOException {
-		return readNonEmptyText(prompt, emptyError, true);
-	}
-
-	private String readNonEmptyText(String prompt, String emptyError, boolean trimValue) throws IOException {
+	private String readLiteralNonEmptyText(String prompt, String emptyError, boolean trimValue) throws IOException {
 		while (true) {
 			out.println(prompt);
 			String line = in.readLine();
 			if (line == null) {
 				return null;
 			}
-			String trimmed = line.trim();
-			if (trimmed.equalsIgnoreCase("BACK")) {
-				return BACK_TOKEN;
-			}
-			if (trimmed.equalsIgnoreCase("EXIT")) {
-				return EXIT_TOKEN;
-			}
-			if (line.isEmpty() || trimmed.isEmpty()) {
+			String candidate = trimValue ? line.trim() : line;
+			if (candidate.isEmpty()) {
 				out.println(emptyError);
 				continue;
 			}
-			return trimValue ? trimmed : line;
+			return candidate;
 		}
 	}
 

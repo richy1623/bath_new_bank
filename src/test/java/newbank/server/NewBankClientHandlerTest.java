@@ -9,6 +9,7 @@ import java.io.Reader;
 import java.io.StringReader;
 import java.io.StringWriter;
 import java.nio.file.Path;
+import java.util.HashMap;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -21,11 +22,13 @@ class NewBankClientHandlerTest {
 	@TempDir
 	Path dir;
 
+	private Path customersFile;
 	private NewBank bank;
 
 	@BeforeEach
 	void setUp() {
-		bank = new NewBank(dir.resolve("customers.txt").toString());
+		customersFile = dir.resolve("customers.txt");
+		bank = new NewBank(customersFile.toString());
 	}
 
 	// what the client sees; the input ends after the last line
@@ -52,15 +55,48 @@ class NewBankClientHandlerTest {
 	}
 
 	@Test
-	void wrongPasswordAsksAgain() {
-		String shown = session("1", "John", "wrong", "John", "", "11");
-		assertTrue(shown.contains("Log In Failed. Please try again."));
+	void wrongPasswordReturnsToWelcomeMenuAndAllowsRetry() {
+		String shown = session("1", "John", "wrong", "1", "John", "", "11");
+		assertTrue(shown.contains("Log In Failed. Please try again.\n=== Welcome to NewBank ==="));
 		assertTrue(shown.contains("Log In Successful.\n=== Customer Menu ==="));
 	}
 
 	@Test
 	void unknownUserCannotLogIn() {
 		assertTrue(session("1", "nobody", "pw").contains("Log In Failed. Please try again."));
+	}
+
+	@Test
+	void existingUsersWithBackOrExitUsernamesAndPasswordsCanLogIn() throws IOException {
+		CustomerDatabase db = new CustomerDatabase(customersFile.toString());
+		HashMap<String, Customer> saved = db.load();
+
+		Customer backUser = new Customer(10, "Back Customer", "exit", "back");
+		backUser.addAccount(new Account("Savings", 300.0));
+		saved.put("back", backUser);
+
+		Customer exitUser = new Customer(11, "Exit Customer", "BACK", "EXIT");
+		exitUser.addAccount(new Account("Cheque", 450.0));
+		saved.put("EXIT", exitUser);
+
+		db.save(saved);
+		bank = new NewBank(customersFile.toString());
+
+		String shown = session(
+				// Log in as "back" with password "exit"
+				"1", "back", "exit", "1", "10",
+				// Log in as "EXIT" with password "BACK"
+				"1", "EXIT", "BACK", "1", "10",
+				// Log in as Staff and look up both "back" and "EXIT"
+				"1", "Staff", "staff123", "8", "back", "8", "EXIT", "9", "3");
+
+		assertTrue(shown.contains("Savings: 300.0"));
+		assertTrue(shown.contains("Log Out Successful. Goodbye back."));
+		assertTrue(shown.contains("Cheque: 450.0"));
+		assertTrue(shown.contains("Log Out Successful. Goodbye EXIT."));
+		assertTrue(shown.contains("Customer: Back Customer (Username: back, ID: 10)"));
+		assertTrue(shown.contains("Customer: Exit Customer (Username: EXIT, ID: 11)"));
+		assertTrue(shown.endsWith("Goodbye!\n"));
 	}
 
 	@Test
@@ -87,28 +123,29 @@ class NewBankClientHandlerTest {
 
 	@Test
 	void registerAsksForEachDetailAndTheNewCustomerCanLogIn() {
-		String shown = session("2", "Carol Test", "carol", "my secret pw", "1", "carol", "my secret pw", "1", "11");
+		String shown = session("2", "Carol Test", "carol", "My Secret Pass1", "1", "carol", "My Secret Pass1", "1",
+				"11");
 		assertTrue(shown.contains("SUCCESS"));
 		assertTrue(shown.contains("No accounts"));
-		assertNotNull(bank.checkLogInDetails("carol", "my secret pw"));
+		assertNotNull(bank.checkLogInDetails("carol", "My Secret Pass1"));
 	}
 
 	@Test
 	void registerWithSpacesAroundTheChoiceStillWorks() {
-		assertTrue(session("  2  ", "Carol Test", "carol", "pw", "3").contains("SUCCESS"));
+		assertTrue(session("  2  ", "Carol Test", "carol", "Passw0rd1", "3").contains("SUCCESS"));
 	}
 
 	@Test
 	void failedRegistrationShowsTheReasonAndReturnsToWelcomeMenu() {
-		String shown = session("2", "Someone", "John", "pw", "3");
+		String shown = session("2", "Someone", "John", "Passw0rd1", "3");
 		assertTrue(shown.contains("FAIL: Username John is already taken\n=== Welcome to NewBank ==="));
 	}
 
 	@Test
 	void nonNumericWelcomeInputIsExplainedAndReAsked() {
-		String shown = session("REGISTER Carol carol pw", "3");
+		String shown = session("REGISTER Carol carol Passw0rd1", "3");
 		assertTrue(shown.contains("Invalid choice: please enter a number from 1 to 3:"));
-		assertNull(bank.checkLogInDetails("carol", "pw"));
+		assertNull(bank.checkLogInDetails("carol", "Passw0rd1"));
 	}
 
 	// ---- the client disconnecting at any point ----

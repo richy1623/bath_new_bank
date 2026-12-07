@@ -1,68 +1,118 @@
 This document details the protocol for interacting with the NewBank server.
 
 INTERACTIVE CLIENT MENUS (NewBankClientHandler)
-When connecting via ExampleClient (or nc localhost 14002), NewBankClientHandler guides
-users through consecutive numbered menus with input validation:
-  - Welcome Menu:  1. Log in | 2. Register | 3. Exit
-  - Customer Menu: 1. View accounts summary | 2. View account details | 3. Open a new account
-                   4. View account activity | 5. Deposit money | 6. Withdraw money
-                   7. Transfer money | 8. Apply for a loan | 9. View my loans
-                   10. Log out | 11. Exit
-  - Staff Menu:    1. View pending accounts | 2. Approve an account | 3. Reject an account
-                   4. View pending loans | 5. Approve a loan | 6. Reject a loan
-                   7. Change account status | 8. Look up a customer
-                   9. Log out | 10. Exit
-Nested sub-menus (account type and account status selection) use consecutive numbers ending
-with Back and Exit (e.g. 4. Back | 5. Exit), and text/number prompts inside actions accept
-BACK to go back or EXIT to close the session.
-Entering letters where a number is expected, negative amounts/IDs, or out-of-range choices
-prints a clear error message and asks again without crashing or ending the session.
-NewBankClientHandler translates completed menu selections into the underlying NewBank
-commands documented below.
+When connecting over TCP (port 14002 via ExampleClient or nc localhost 14002),
+NewBankClientHandler guides users through consecutive numbered menus starting at 1:
 
-REGISTER
-Type REGISTER on its own at the "Enter Username" prompt, before logging in.
-The server then asks for each detail on its own line:
-  Enter Full Name      e.g. Alice Smith      (can contain spaces)
-  Enter Username       e.g. asmith           (no spaces)
-  Enter Password       e.g. my secret        (can contain spaces)
-Adds a new customer with no accounts (so nothing to show and a 0.00 total),
-and gives them a unique number ID (one more than the highest ID so far).
+  === Welcome to NewBank ===
+  1. Log in
+  2. Register
+  3. Exit
+  Enter choice:
+
+  === Customer Menu ===                              (underlying NewBank command)
+  1. View accounts summary                           -> SHOWMYACCOUNTS
+  2. View account details                            -> SHOWACCOUNTDETAILS
+  3. Open a new account                              -> NEWACCOUNT <Type>
+  4. View account activity                           -> SHOWACTIVITY <AccountType>
+  5. Deposit money                                   -> DEPOSIT <AccountType> <Amount>
+  6. Withdraw money                                  -> WITHDRAW <AccountType> <Amount>
+  7. Transfer money                                  -> TRANSFER <FromType> <ReceivingAccountNumber> <Amount>
+  8. Apply for a loan                                -> APPLYLOAN <Amount> <Months> <AccountType>
+  9. View my loans                                   -> MYLOANS
+  10. Log out
+  11. Exit
+  Enter choice:
+
+  === Staff Menu ===                                 (underlying NewBank command)
+  1. View pending accounts                           -> PENDING
+  2. Approve an account                              -> APPROVE <AccountNumber>
+  3. Reject an account                               -> REJECT <AccountNumber>
+  4. View pending loans                              -> PENDINGLOANS
+  5. Approve a loan                                  -> APPROVELOAN <LoanId>
+  6. Reject a loan                                   -> REJECTLOAN <LoanId>
+  7. Change account status                           -> SETSTATUS <AccountNumber> <Status>
+  8. Look up a customer                              -> LOOKUP <Query>
+  9. Log out
+  10. Exit
+  Enter choice:
+
+Sub-menus and input validation:
+  - Account Type sub-menu: 1. Savings | 2. Cheque | 3. Investment | 4. Back | 5. Exit
+    (or 1. Savings | 2. Cheque | 3. Investment | 4. Loan | 5. Back | 6. Exit for
+    viewing activity and depositing money).
+  - Account Status sub-menu: 1. Active | 2. Inactive | 3. Closed | 4. InReview |
+    5. Back | 6. Exit.
+  - Credential and free-text prompts (Enter Username:, Enter Password:,
+    Enter Full Name:, and Enter customer name, username, or account number:) read
+    input literally and never interpret BACK or EXIT as navigation keywords, so
+    usernames, passwords, or names such as "back" or "exit" work normally.
+  - Numeric action prompts (amounts, account numbers, loan IDs, loan term months)
+    accept BACK to return to the Customer/Staff Menu or EXIT to print "Goodbye!" and
+    close the connection.
+  - Invalid menu numbers, letters where numbers are expected, negative values, and
+    out-of-range numbers print a clear validation message and re-prompt without
+    crashing or ending the session.
+
+LOGIN (Welcome Menu option 1)
+Selecting 1 on the Welcome Menu prompts:
+  Enter Username:
+  Enter Password:
+Both values are read literally (empty usernames re-prompt with
+"Username cannot be empty. Please try again.").
+Test customers (Bhagy, Christina, John) have no password: leave the password blank
+(just press Enter).
+Staff log in the same way. The default staff user is Staff, password staff123.
+There is no staff sign-up: staff users are seeded in the customer database file.
+Returns:
+  Checking Details...
+  Log In Successful.
+followed immediately by === Customer Menu === (for CUSTOMER role) or
+=== Staff Menu === (for STAFF role).
+On invalid credentials, returns:
+  Checking Details...
+  Log In Failed. Please try again.
+followed by === Welcome to NewBank === so the user can retry login, register, or exit.
+There is no limit on the number of login attempts.
+
+REGISTER (Welcome Menu option 2)
+Selecting 2 on the Welcome Menu asks for each detail on its own line (read literally):
+  Enter Full Name:               e.g. Alice Smith      (can contain spaces)
+  Enter Username (no spaces):    e.g. asmith           (no spaces; re-prompts if blank or spaced)
+  Enter Password:                e.g. My Secret Pass1  (can contain spaces; re-prompts if blank)
+Adds a new customer with no accounts (0.00 total) and a unique numeric ID (one more
+than the highest ID so far), calling NewBank.registerCustomer(fullName, userName, password).
 Returns SUCCESS, or FAIL: <reason>, one of:
   FAIL: Full name cannot be empty
   FAIL: Username cannot be empty or contain spaces
   FAIL: Password cannot be empty
+  FAIL: Password is not secure enough: <reasons>
+        (requires >= 8 characters, uppercase, lowercase, digit, and no 3+ identical
+        consecutive characters)
+  FAIL: Full name, username and password cannot contain file separators (, ; # | ~ :)
   FAIL: Username <username> is already taken
   FAIL: Your details could not be saved, please try again later
   FAIL: Customer data could not be loaded, so new customers cannot be saved right now
-Typing the old one-line form (REGISTER followed by details) returns:
-  FAIL: Type REGISTER on its own and you will be asked for each detail
-The new customer is saved to customers.json (one JSON customer record per line), so it survives a server restart.
-SUCCESS is only sent once the save has worked.
-The server then asks "Enter Username" again so the new customer can log in.
+The new customer is saved to the JSON customer database file (one JSON customer record
+per line) before SUCCESS is sent, so it survives a server restart.
+After printing SUCCESS or FAIL: <reason>, the server returns to === Welcome to NewBank ===
+so the new customer can choose 1 to log in.
 
-LOGIN
-The server asks "Enter Username", then "Enter Password".
-The username must exist and the password must match the one given at REGISTER.
-Test customers (Bhagy, Christina, John) have no password: leave the password
-blank (just press Enter).
-Staff log in the same way. The default staff user is Staff, password staff123.
-There is no staff sign-up: staff users are seeded in customers.json.
-Returns:  Checking Details...
-          Log In Successful. What do you want to do?
-or, for staff (role STAFF in the file):
-          Checking Details...
-          Log In Successful. Staff menu: PENDING, APPROVE <AccountNumber>, REJECT <AccountNumber>, PENDINGLOANS, APPROVELOAN <LoanId>, REJECTLOAN <LoanId>, LOOKUP <Query>, SETSTATUS <AccountNumber> <Status>, MENU, LOGOUT
-or:       Checking Details...
-          Log In Failed. Please try again.     (then "Enter Username" again)
-There is no limit on the number of attempts.
+LOGOUT AND EXIT
+  - Log out: select 10 on the Customer Menu or 9 on the Staff Menu (typing LOGOUT or
+    BACK at those top-level menus also selects Log out). Ends the logged-in session
+    without closing the TCP connection, prints:
+      Log Out Successful. Goodbye <Username>.
+    and returns to === Welcome to NewBank === so another customer or staff user can
+    log in or register on the same connection.
+  - Exit: select 3 on the Welcome Menu, 11 on the Customer Menu, 10 on the Staff Menu,
+    the Exit option on any sub-menu, or type EXIT at a numeric prompt. Prints:
+      Goodbye!
+    and closes the connection.
 
-LOGOUT
-Typed once logged in. Ends the session without closing the connection.
-Returns:  Log Out Successful. Goodbye <Username>.
-          Enter Username
-The server then goes back to the login prompt, so another customer can log in
-(or REGISTER) without restarting the client.
+UNDERLYING NEWBANK COMMANDS (NewBank.processRequest)
+NewBankClientHandler translates completed menu actions into the internal
+NewBank.processRequest(CustomerID, String) commands documented below.
 
 SETSTATUS <AccountNumber> <Status>
 e.g. SETSTATUS 00000102 Active
@@ -168,14 +218,15 @@ Returns "No matching customers" when nothing matches, or FAIL: <reason>, one of:
   FAIL: Only staff can look up customers
 
 MENU
-Staff only. Shows the staff menu again:
+Staff only (internal NewBank.processRequest command). Returns the one-line staff
+command summary:
   Staff menu: PENDING, APPROVE <AccountNumber>, REJECT <AccountNumber>, PENDINGLOANS, APPROVELOAN <LoanId>, REJECTLOAN <LoanId>, LOOKUP <Query>, SETSTATUS <AccountNumber> <Status>, MENU, LOGOUT
-A customer typing MENU gets: FAIL: Only staff can use the staff menu
-Staff typing anything not on the staff menu, including the customer commands
-below, get:
+A customer calling MENU gets: FAIL: Only staff can use the staff menu
+Staff calling any non-staff command in NewBank.processRequest, including the customer
+commands below, get:
   FAIL: Not a staff command. Type MENU to see the staff menu
 
-Once logged in, a customer enters the commands below and sees the messages returned
+CUSTOMER COMMANDS (dispatched via Customer Menu options 1-9)
 
 SHOWMYACCOUNTS
 Returns all of the customer's accounts and current balances on one line, separated by commas.

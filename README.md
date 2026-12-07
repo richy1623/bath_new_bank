@@ -226,99 +226,131 @@ the bank and the input/output streams, so tests can run a session without a sock
 A session looks like this (lines starting with `>` are typed by you):
 
 ```text
-Enter Username
+=== Welcome to NewBank ===
+1. Log in
+2. Register
+3. Exit
+Enter choice:
+> 1
+Enter Username:
 > Bhagy
-Enter Password
+Enter Password:
 >
 Checking Details...
-Log In Successful. What do you want to do?
-> SHOWMYACCOUNTS
+Log In Successful.
+=== Customer Menu ===
+1. View accounts summary
+2. View account details
+3. Open a new account
+4. View account activity
+5. Deposit money
+6. Withdraw money
+7. Transfer money
+8. Apply for a loan
+9. View my loans
+10. Log out
+11. Exit
+Enter choice:
+> 1
 Savings: 1000.0
-> NEWACCOUNT Cheque
-SUCCESS
-> NEWACCOUNT Investment
-SUCCESS
-> SHOWMYACCOUNTS
-Savings: 1000.0, Cheque: 0.0, Investment: 0.0
-> SHOWACTIVITY Savings
-1000.0 | 2026-11-17 | Opening
 ```
 
 `nc localhost 14002` works just as well as the example client.
 
 ### Registering
 
-To create a new customer, type `REGISTER` on its own at the `Enter Username` prompt. The server then asks for each
-detail on its own line, so the full name and password can contain spaces. The new customer gets a unique number ID and
-no accounts yet, so `SHOWMYACCOUNTS` returns `No accounts`.
+To create a new customer, select `2` (`Register`) on the Welcome Menu. The server asks for each detail on its own line
+(read literally, so names and passwords can contain spaces or words such as `back` or `exit`). The new customer gets a
+unique numeric ID and no accounts yet, so viewing accounts returns `No accounts`.
 
 ```text
-Enter Username
-> REGISTER
-Enter Full Name
+=== Welcome to NewBank ===
+1. Log in
+2. Register
+3. Exit
+Enter choice:
+> 2
+Enter Full Name:
 > Alice Smith
-Enter Username
+Enter Username (no spaces):
 > asmith
-Enter Password
-> my secret
+Enter Password:
+> My Secret Pass1
 SUCCESS
-Enter Username
+=== Welcome to NewBank ===
+1. Log in
+2. Register
+3. Exit
+Enter choice:
+> 1
+Enter Username:
 > asmith
-Enter Password
-> my secret
+Enter Password:
+> My Secret Pass1
 Checking Details...
-Log In Successful. What do you want to do?
+Log In Successful.
 ```
 
 If something is wrong, the reply says what, for example `FAIL: Username asmith is already taken` or
-`FAIL: Password cannot be empty`. [protocol.txt](protocol.txt) lists every reason.
+`FAIL: Password is not secure enough: ...`. [protocol.txt](protocol.txt) lists every reason.
 
 Usernames can't contain spaces. Registered customers have their passwords hashed with Argon2 (`Argon2PasswordEncoder`)
 and are saved to `customers_database_2.txt`, so they are still there after the server restarts. `SUCCESS` is only sent once the
 save has worked.
 
-The checks are in `NewBank.registerCustomer()`. The prompts are in `NewBankClientHandler.register()`.
+The checks are in `NewBank.registerCustomer()` and `PasswordSecurity.validate()`. The prompts are in
+`NewBankClientHandler.register()`.
 
 ### Logging in
 
-The username must exist and the password must match the one given at `REGISTER`. The test customers have no password, so
-leave the password blank (just press Enter), as in the example above.
+Select `1` (`Log in`) on the Welcome Menu. The username must exist and the password must match the one given at
+registration. The test customers have no password, so leave the password blank (just press Enter), as in the example
+above. Both prompts read input literally without reserved keywords.
 
-If the login fails, the server asks for the username again. There's no limit on attempts: a limit kept per connection
-doesn't add security, because a client can simply reconnect.
+If the login fails, the server returns to the Welcome Menu so you can retry login, register, or exit. There's no limit
+on attempts: a limit kept per connection doesn't add security, because a client can simply reconnect.
 
 ```text
-Enter Username
+Enter choice:
+> 1
+Enter Username:
 > asmith
-Enter Password
+Enter Password:
 > wrong
 Checking Details...
 Log In Failed. Please try again.
-Enter Username
+=== Welcome to NewBank ===
+1. Log in
+2. Register
+3. Exit
+Enter choice:
 ```
 
 The check is in `NewBank.checkLogInDetails()` and `Customer.checkPassword()`. The prompts are in
-`NewBankClientHandler.logIn()`.
+`NewBankClientHandler.handleLogin()`.
 
 If the client disconnects (closes the window or presses Ctrl+C), `readLine()` returns `null`. The handler stops and
 closes the connection, both before and after login.
 
-### Logging out
+### Logging out and exiting
 
-Type `LOGOUT` once logged in. The server says goodbye and goes back to the login prompt, so you can log in as someone
-else, or `REGISTER`, without restarting the client:
+Select `10` (`Log out`) on the Customer Menu or `9` (`Log out`) on the Staff Menu to end the logged-in session and
+return to `=== Welcome to NewBank ===`, so you can log in as someone else (including staff) or register without
+restarting the client:
 
 ```text
-> LOGOUT
+Enter choice:
+> 10
 Log Out Successful. Goodbye Bhagy.
-Enter Username
+=== Welcome to NewBank ===
+1. Log in
+2. Register
+3. Exit
+Enter choice:
 ```
 
-`LOGOUT` must be in capitals, like the other commands.
-
-`LOGOUT` is handled in `NewBankClientHandler.run()` rather than `NewBank.processRequest()`, because it ends the
-connection's session rather than changing the customer's data. `run()` loops: call `logIn()`, process commands until
-`LOGOUT`, then call `logIn()` again.
+Select `3` on the Welcome Menu (`11` on the Customer Menu, `10` on the Staff Menu, or `Exit` on any sub-menu) to print
+`Goodbye!` and close the connection.
 
 ### Saved data
 
@@ -424,14 +456,16 @@ The code is in `CustomerDatabase` (`save()` and `load()`), using Jackson `JsonMa
 
 ## Protocol
 
-Everything is plain text over TCP, one message per line. After the username and password lines, each command you send
-gets exactly one line back. Account lists are comma-separated and activity records are separated by semicolons, so
-multi-item replies still fit on one line. Commands must match exactly, including case, so `showmyaccounts` gets `FAIL`.
+Everything is plain text over TCP. Interactive connections through `NewBankClientHandler` present consecutive numbered
+menus (`Welcome Menu`, `Customer Menu`, `Staff Menu`, and sub-menus) with input validation, then translate completed
+selections into the underlying `NewBank` methods and `NewBank.processRequest(CustomerID, String)` commands below (see
+[protocol.txt](protocol.txt) for the full menu map). Account lists are comma-separated and activity records are
+separated by semicolons, so multi-item replies fit on one line.
 
-| Command                                                 | Example                                                              | Reply                                                                                                                                             | Implemented       |
+| Menu / Command                                          | Example                                                              | Reply                                                                                                                                             | Implemented       |
 |---------------------------------------------------------|----------------------------------------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------|-------------------|
-| `REGISTER`                                              | `REGISTER`, then answer the full name, username and password prompts | `SUCCESS`, or `FAIL: <reason>`. Typed at the `Enter Username` prompt, before login.                                                               | Yes               |
-| `LOGOUT`                                                | `LOGOUT`                                                             | `Log Out Successful. Goodbye <Username>.` then `Enter Username`                                                                                   | Yes               |
+| `2. Register` (`NewBank.registerCustomer`)              | Choose `2` on Welcome Menu, then answer full name, username, password | `SUCCESS`, or `FAIL: <reason>`, then returns to Welcome Menu                                                                                      | Yes               |
+| `10. Log out` / `9. Log out`                            | Choose `10` (Customer) or `9` (Staff)                                | `Log Out Successful. Goodbye <Username>.` then returns to Welcome Menu                                                                            | Yes               |
 | `SETSTATUS <AccountNumber> <Status>`                    | `SETSTATUS 00000102 Active`                                          | Staff only. `SUCCESS` or `FAIL: <reason>`                                                                                                         | Yes               |
 | `MENU`                                                  | `MENU`                                                               | Staff only. The staff menu, on one line                                                                                                           | Yes               |
 | `PENDING`                                               | `PENDING`                                                            | Staff only. InReview accounts as `<AccountNumber> \| <Username> \| <Type>`, separated by `; `, or `No pending accounts`                           | Yes               |
@@ -511,23 +545,33 @@ only staff user is the default one:
 The password is published here because this is a school project; a real bank would never do that. If a customer is
 already called `Staff`, no staff user is added and the server prints a warning.
 
-Staff log in through the same prompts as customers. The login checks the user's role in the file, not the username, and
-staff get the staff menu instead of the usual prompt:
+Staff log in through `1. Log in` on the Welcome Menu like customers. The login checks the user's role in the file, not
+the username, and staff see `=== Staff Menu ===`:
 
 ```text
-Enter Username
+Enter choice:
+> 1
+Enter Username:
 > Staff
-Enter Password
+Enter Password:
 > staff123
 Checking Details...
-Log In Successful. Staff menu: PENDING, APPROVE <AccountNumber>, REJECT <AccountNumber>, PENDINGLOANS, APPROVELOAN <LoanId>, REJECTLOAN <LoanId>, LOOKUP <Query>, SETSTATUS <AccountNumber> <Status>, MENU, LOGOUT
-> PENDING
+Log In Successful.
+=== Staff Menu ===
+1. View pending accounts
+2. Approve an account
+3. Reject an account
+4. View pending loans
+5. Approve a loan
+6. Reject a loan
+7. Change account status
+8. Look up a customer
+9. Log out
+10. Exit
+Enter choice:
+> 1
 00000302 | John | Savings
-> APPROVE 00000302
-SUCCESS
 ```
-
-The menu is one line, like every other reply. `MENU` shows it again, and `LOGOUT` works as it does for customers.
 
 - **Approving new accounts:** `PENDING` lists every InReview account as `<AccountNumber> | <Username> | <Type>`.
   `APPROVE <AccountNumber>` makes one Active. `REJECT <AccountNumber>` deletes it completely, because this small app
