@@ -92,9 +92,10 @@ public class NewBank {
 		this.clock = clock;
 		customers = new HashMap<>();
 		database = new CustomerDatabase(customersFile);
+		boolean databaseExisted = database.exists();
 		// Load saved customers. An empty SQLite database imports legacy data or is
-		// initialized with the demo customers below.
-		if (database.exists()) {
+		// left empty. Other file formats retain the demo data used by the tests.
+		if (databaseExisted) {
 			try {
 				customers = database.load();
 				updateNextId();
@@ -106,9 +107,11 @@ public class NewBank {
 			}
 		}
 		if (canSave && customers.isEmpty()) {
+			boolean hasLegacyCustomers = false;
 			if (database.isSqlite()) {
 				Path legacyCustomers = Paths.get(customersFile).toAbsolutePath().resolveSibling(LEGACY_CUSTOMERS_FILE);
-				if (Files.isRegularFile(legacyCustomers)) {
+				hasLegacyCustomers = Files.isRegularFile(legacyCustomers);
+				if (hasLegacyCustomers) {
 					try {
 						customers = new CustomerDatabase(legacyCustomers.toString()).load();
 					} catch (IOException e) {
@@ -118,7 +121,9 @@ public class NewBank {
 				}
 			}
 			if (canSave && customers.isEmpty()) {
-				addTestData();
+				if (!database.isSqlite()) {
+					addTestData();
+				}
 			} else if (canSave) {
 				updateNextId();
 			}
@@ -130,7 +135,9 @@ public class NewBank {
 				}
 			}
 		}
-		addDefaultStaffIfMissing();
+		if (!database.isSqlite() || !customers.isEmpty()) {
+			addDefaultStaffIfMissing();
+		}
 		String loansFile = database.isSqlite()
 				? customersFile
 				: Paths.get(customersFile).resolveSibling(LOANS_FILE).toString();

@@ -36,6 +36,17 @@ class NewBankTest {
 	}
 
 	@Test
+	void missingSqliteDatabaseStartsEmpty() throws IOException {
+		Path databaseFile = tempDir.resolve("empty-start.db");
+
+		new NewBank(databaseFile.toString());
+
+		assertTrue(Files.exists(databaseFile));
+		assertTrue(new CustomerDatabase(databaseFile.toString()).load().isEmpty());
+		assertTrue(new LoanDatabase(databaseFile.toString()).isEmpty());
+	}
+
+	@Test
 	void testCustomersLogInWithBlankPassword() {
 		assertNotNull(bank.checkLogInDetails("Bhagy", ""));
 		assertNull(bank.checkLogInDetails("Bhagy", "anything"));
