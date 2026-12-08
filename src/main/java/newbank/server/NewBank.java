@@ -3,6 +3,8 @@ package newbank.server;
 import lombok.Getter;
 
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.time.Clock;
 import java.time.LocalDate;
@@ -21,18 +23,17 @@ import newbank.server.loans.services.LoanService;
 
 public class NewBank {
 
-	// customers are saved to this plain text file (in the folder the server is
-	// started from,
-	// which is the project folder when you follow the README)
-	private static final String CUSTOMERS_FILE = "customers_database_2.txt";
+	// The tracked SQLite database lives in the folder the server is started from.
+	private static final String DATABASE_FILE = "newbank.db";
+	private static final String LEGACY_CUSTOMERS_FILE = "customers_database_2.txt";
 
 	private static class Holder {
-		static final NewBank BANK = new NewBank(CUSTOMERS_FILE);
+		static final NewBank BANK = new NewBank(DATABASE_FILE);
 	}
 	private HashMap<String, Customer> customers;
 	private CustomerDatabase database;
-	// false if the file exists but couldn't be loaded. Saving is then switched off,
-	// so the empty customer list in memory never overwrites the real file.
+	// false if the database exists but couldn't be loaded. Saving is then switched
+	// off, so the empty customer list in memory never overwrites the stored data.
 	private boolean canSave = true;
 	// the ID the next registered customer will get (one more than the highest ID so
 	// far)
@@ -76,8 +77,8 @@ public class NewBank {
 	private final List<newbank.server.loans.models.Customer> loanCustomerList = new ArrayList<>();
 	private final LoanService loanService = new LoanService(loanCustomerList);
 	private LoanDatabase loanDatabase;
-	// false if the loans file exists but couldn't be loaded, so it is never
-	// overwritten; customers can still bank, but not apply for loans
+	// false if loan data couldn't be loaded, so it is never overwritten; customers
+	// can still bank, but not apply for loans
 	private boolean canSaveLoans = true;
 
 	// package-private (not private) so the tests can create a bank that uses a
@@ -91,41 +92,76 @@ public class NewBank {
 		this.clock = clock;
 		customers = new HashMap<>();
 		database = new CustomerDatabase(customersFile);
-		// on start: if the file exists, load it and move on;
-		// if not (first run), create it from the test data
+		// Load saved customers. An empty SQLite database imports legacy data or is
+		// initialized with the demo customers below.
 		if (database.exists()) {
 			try {
 				customers = database.load();
-				// keep nextId above every ID already used, so IDs stay unique
-				for (Customer c : customers.values()) {
-					if (c.getId() >= nextId) {
-						nextId = c.getId() + 1;
-					}
-				}
+				updateNextId();
 			} catch (IOException e) {
 				canSave = false;
 				System.out.println("ERROR: could not load customers: " + e.getMessage());
 				System.out.println("Saving is switched off so " + customersFile + " is not overwritten. "
 						+ "Fix or remove the file and restart the server.");
 			}
-		} else {
-			addTestData();
-			try {
-				database.save(customers);
-			} catch (IOException e) {
-				System.out.println("ERROR: could not create " + customersFile + ": " + e.getMessage());
+		}
+		if (canSave && customers.isEmpty()) {
+			if (database.isSqlite()) {
+				Path legacyCustomers = Paths.get(customersFile).toAbsolutePath().resolveSibling(LEGACY_CUSTOMERS_FILE);
+				if (Files.isRegularFile(legacyCustomers)) {
+					try {
+						customers = new CustomerDatabase(legacyCustomers.toString()).load();
+					} catch (IOException e) {
+						canSave = false;
+						System.out.println("ERROR: could not import customers: " + e.getMessage());
+					}
+				}
+			}
+			if (canSave && customers.isEmpty()) {
+				addTestData();
+			} else if (canSave) {
+				updateNextId();
+			}
+			if (canSave) {
+				try {
+					database.save(customers);
+				} catch (IOException e) {
+					System.out.println("ERROR: could not initialize " + customersFile + ": " + e.getMessage());
+				}
 			}
 		}
 		addDefaultStaffIfMissing();
-		// the loans file sits next to the customers file, so tests that use a
-		// temporary customers file get a temporary loans file too
-		loadLoans(Paths.get(customersFile).resolveSibling(LOANS_FILE).toString());
+		String loansFile = database.isSqlite()
+				? customersFile
+				: Paths.get(customersFile).resolveSibling(LOANS_FILE).toString();
+		loadLoans(loansFile);
 	}
 
-	// loads loans_database.txt if it exists; it's only created when the first
-	// customer applies for a loan
+	private void updateNextId() {
+		for (Customer customer : customers.values()) {
+			if (customer.getId() >= nextId) {
+				nextId = customer.getId() + 1;
+			}
+		}
+	}
+
+	// Loads loan rows from SQLite, or imports the legacy loans file when needed.
 	private void loadLoans(String loansFile) {
 		loanDatabase = new LoanDatabase(loansFile);
+		if (database.isSqlite()) {
+			Path legacyLoans = Paths.get(loansFile).toAbsolutePath().resolveSibling(LOANS_FILE);
+			try {
+				if (loanDatabase.isEmpty() && Files.isRegularFile(legacyLoans)) {
+					new LoanDatabase(legacyLoans.toString()).load(this::loanCustomer);
+					loanDatabase.save(loanCustomers);
+					return;
+				}
+			} catch (IOException e) {
+				canSaveLoans = false;
+				System.out.println("ERROR: could not import loans: " + e.getMessage());
+				return;
+			}
+		}
 		if (!loanDatabase.exists()) {
 			return;
 		}
@@ -637,7 +673,7 @@ public class NewBank {
 	}
 
 	// " | <rate>% a year | <Months> months" for a Loan account, from the loan it
-	// was opened for (the rate and term are kept with the loan, in the loans file)
+	// was opened for (the rate and term are kept with the loan row)
 	private String loanTerms(String userName, String loanAccountNumber) {
 		newbank.server.loans.models.Customer loanCustomer = loanCustomers.get(userName);
 		if (loanCustomer != null) {
@@ -779,7 +815,7 @@ public class NewBank {
 	// 1. the payout account chosen at APPLYLOAN must still exist and be Active
 	// 2. the loan is approved and a Loan account is opened for the customer, with
 	// the amount owed (amount plus interest, LoanService.amountOwed()) as its
-	// balance; the loans file links the loan to it, and keeps its rate and term
+	// balance; the loan row links the loan to it and keeps its rate and term
 	// 3. the amount borrowed is paid into the payout account as a transaction
 	// Both files are saved. If either save fails, all of it is undone, so staff
 	// are never told it worked when it didn't.
@@ -842,8 +878,8 @@ public class NewBank {
 			System.out.println("ERROR: could not save loans: " + e.getMessage());
 			// the customers file already has the Loan account, so save it again without
 			if (saveCustomers() != null) {
-				System.out.println("ERROR: customers_database.txt still has the Loan account and payment for loan " + id
-						+ ", but the loan is Pending in loans_database.txt");
+				System.out.println("ERROR: the customer record still has the Loan account and payment for loan " + id
+						+ ", but the loan row is Pending in " + database.getFileName());
 			}
 			return "FAIL: Your details could not be saved, please try again later";
 		}
@@ -1114,8 +1150,8 @@ public class NewBank {
 			undo.run();
 			System.out.println("ERROR: could not save loans: " + e.getMessage());
 			if (saveCustomers() != null) {
-				System.out.println("ERROR: customers_database.txt still has the repayment for loan "
-						+ loan.getLoanRequestId() + ", but loans_database.txt does not");
+				System.out.println("ERROR: the customer record still has the repayment for loan "
+						+ loan.getLoanRequestId() + ", but the loan row is missing from " + database.getFileName());
 			}
 			return "FAIL: Your details could not be saved, please try again later";
 		}
