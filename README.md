@@ -26,8 +26,7 @@ bath_new_bank/
 ├── pom.xml
 ├── COVERAGE.md              (test coverage, generated: see Test coverage)
 ├── protocol.txt
-├── customers_database_2.txt           (created on first run, not in git)
-├── loans_database.txt       (created by the first loan application, not in git)
+├── newbank.db                (tracked SQLite database; the server updates it)
 ├── src/
 │   ├── main/java/newbank/
 │   │   ├── client/ExampleClient.java
@@ -37,6 +36,7 @@ bath_new_bank/
 │   │       ├── NewBank.java
 │   │       ├── CustomerDatabase.java
 │   │       ├── LoanDatabase.java
+│       ├── SqliteDatabase.java
 │   │       ├── loans/            (loan models and LoanService)
 │   │       ├── Customer.java
 │   │       ├── Account.java
@@ -74,8 +74,9 @@ bath_new_bank/
 | `NewBankServer`              | Opens `ServerSocket(14002)` and loops on `accept()`, starting a `NewBankClientHandler` for each connection.                                                |
 | `NewBankClientHandler`       | Runs numbered Welcome, Customer and Staff menus with input validation, `Back`/`Exit` navigation, and dispatches validated commands to `NewBank`.           |
 | `NewBank`                    | Singleton holding all customers in a `HashMap<String, Customer>`. Handles registration, login and command dispatch; its public methods are `synchronized`. |
-| `CustomerDatabase`           | Serializes customers to and loads them from JSON lines (`customers_database_2.txt` / configured file) using Jackson `JsonMapper`.                                    |
-| `LoanDatabase`               | Saves loan applications to and loads them from `loans_database.txt`.                                                                                       |
+| `CustomerDatabase`           | Saves and loads customer records in SQLite; imports the older JSON Lines file on first startup when needed.                                                |
+| `LoanDatabase`               | Saves and loads loan applications in the same SQLite database; imports the older text file on first startup when needed.                                    |
+| `SqliteDatabase`             | Opens `newbank.db` and creates the customer and loan tables.                                                                                                |
 | `loans.services.LoanService` | The loan code: creates loan requests and handles payments. `NewBank` uses it for `APPLYLOAN`.                                                              |
 | `Customer`                   | A unique number ID, a full name, an Argon2 `passwordHash`, a `Role` (`CUSTOMER` or `STAFF`), and a list of `Account`s.                                     |
 | `Account`                    | An account type, unique number, status, exact decimal balance and a list of `Transaction`s.                                                                |
@@ -85,8 +86,9 @@ bath_new_bank/
 
 ### Test data
 
-`NewBank.addTestData()` holds these three customers. On the first run there's no `customers_database_2.txt` yet, so the server
-creates it from this test data. After that, customers are loaded from the file (see [Saved data](#saved-data)).
+`NewBank.addTestData()` holds these three customers. If the tracked SQLite database has no customers and there is no legacy
+customer file to import, the server creates these test records on first startup. After that, customers are loaded from SQLite
+(see [Saved data](#saved-data)).
 
 | ID | Username    | Account | Balance |
 |----|-------------|---------|---------|
@@ -134,7 +136,7 @@ Coverage only reports: a low number never fails the build. Plain `mvn verify`, w
 
 - `newbank.client.ExampleClient`: the console client, which only copies lines between the keyboard and the socket.
 - `NewBankServer`: the socket accept loop that starts a handler for each connection.
-- `NewBank.Holder`: the one-line singleton holder. Creating it would open the real `customers_database_2.txt`.
+- `NewBank.Holder`: the one-line singleton holder. Creating it would open the real `newbank.db`.
 
 The logic those classes call is tested. `NewBankClientHandler`, which runs the login, REGISTER and LOGOUT prompts, *is* counted: it has a package-private constructor that takes the bank and the input and output streams, so `NewBankClientHandlerTest` runs whole sessions without a socket.
 
@@ -218,7 +220,7 @@ java -jar target/newbank-client.jar
 | `WithdrawalTest`                 | Withdrawals decrease balance and return the updated balance, record negative activity, reject inactive/closed/in-review accounts, insufficient funds and invalid inputs, roll back on save failure, and prevent concurrent overdrafts.                                                                                                                             |
 
 `NewBank` has package-private constructors so tests can use a temporary file and a fixed `Clock`. The server itself uses
-`customers_database_2.txt` and the system clock. `NewBankClientHandler` also has a package-private constructor that takes
+`newbank.db` and the system clock. `NewBankClientHandler` also has a package-private constructor that takes
 the bank and the input/output streams, so tests can run a session without a socket.
 
 ### Using it
@@ -295,7 +297,7 @@ If something is wrong, the reply says what, for example `FAIL: Username asmith i
 `FAIL: Password is not secure enough: ...`. [protocol.txt](protocol.txt) lists every reason.
 
 Usernames can't contain spaces. Registered customers have their passwords hashed with Argon2 (`Argon2PasswordEncoder`)
-and are saved to `customers_database_2.txt`, so they are still there after the server restarts. `SUCCESS` is only sent once the
+and are saved to `newbank.db`, so they are still there after the server restarts. `SUCCESS` is only sent once the
 save has worked.
 
 The checks are in `NewBank.registerCustomer()` and `PasswordSecurity.validate()`. The prompts are in
@@ -354,105 +356,24 @@ Select `3` on the Welcome Menu (`11` on the Customer Menu, `10` on the Staff Men
 
 ### Saved data
 
-Customers are stored in a JSON Lines file, `customers_database_2.txt`, in the project folder. The file isn't part of the
-repository: it's listed in `.gitignore`, and each person's copy is created the first time they run the server. The
-server finds it by name in the folder it's started from, so start the server from the project folder as shown
-in [Running it](#running-it). If you start it from somewhere else, it creates a new file there instead.
+The server stores customer and loan records in the tracked SQLite database `newbank.db`, in the folder where the server is
+started. The database contains a `customers` table and a `loans` table. Customer payloads are JSON serialized with Jackson;
+loan records are stored in SQLite rows. Writes replace the relevant table inside a transaction, so an unsuccessful save is
+rolled back.
 
-When the server starts (when the first client connects, which is when `NewBank` is first created), it checks whether
-`customers_database_2.txt` exists:
+When the database has no customers, startup imports `customers_database_2.txt` if that legacy file exists. Otherwise it
+seeds the demo customers. If the loans table is empty, startup also imports `loans_database.txt` when present. The old files
+are left in place after import. New saves go only to `newbank.db`.
 
-- **If it exists,** the customers are loaded from it.
-- **If it doesn't,** it is created and filled with the test data from `addTestData()`.
+Successful `REGISTER`, `NEWACCOUNT`, `TRANSFER`, `DEPOSIT`, `WITHDRAW`, `SETSTATUS`, `APPROVE`, `REJECT`, `APPROVELOAN`
+and loan repayment operations are persisted. Passwords are stored as Argon2 hashes. Customer records retain account
+numbers, exact decimal balances, statuses and transaction history; loan rows retain application status and current debt.
 
-Other details:
+If the database cannot be opened or its records fail validation, the server reports the error and disables saving rather
+than overwriting unreadable data. Customer loading is all or nothing, including duplicate account-number validation.
 
-- **When it's written:** after every successful `REGISTER`, `NEWACCOUNT`, `TRANSFER`, `DEPOSIT`, `WITHDRAW`,`SETSTATUS`,
-  `APPROVE`, `REJECT`, `APPROVELOAN` or loan repayment. The whole file is rewritten atomically through a temporary file
-  each time.
-- **Format:** one JSON-serialized `Customer` object per line (NDJSON), serialized with Jackson (
-  `com.fasterxml.jackson.databind.json.JsonMapper`) with ISO-8601 dates and Argon2 password hashes.
-  The `role` is `"CUSTOMER"` or `"STAFF"` (defaulting to `"CUSTOMER"` if omitted).
-  Each account includes `accountName`, `accountNumber`, `balance`, `status`, and `transactions` (`amount`, `date`,
-  `beneficiary`).
-
-```json
-{
-  "accounts": [
-    {
-      "accountId": null,
-      "accountName": "Savings",
-      "accountNumber": "00000101",
-      "balance": 1000.00,
-      "customer": null,
-      "status": "Active",
-      "transactions": [
-        {
-          "amount": 1000.00,
-          "beneficiary": "Opening",
-          "date": "2026-11-17"
-        }
-      ]
-    }
-  ],
-  "fullName": null,
-  "id": 1,
-  "passwordHash": "$argon2id$...",
-  "role": "CUSTOMER",
-  "username": "Bhagy"
-}
-{
-  "accounts": [],
-  "fullName": "Staff",
-  "id": 4,
-  "passwordHash": "$argon2id$...",
-  "role": "STAFF",
-  "username": "Staff"
-}
-{
-  "accounts": [],
-  "fullName": "Alice Smith",
-  "id": 5,
-  "passwordHash": "$argon2id$...",
-  "role": "CUSTOMER",
-  "username": "asmith"
-}
-```
-
-Line order isn't fixed, because a `HashMap` has no order.
-
-**IDs:** each customer has a unique number ID. When the file is loaded, `NewBank` remembers the highest ID in it, and
-each new `REGISTER` gets the next number up. IDs are never reused, even after a restart. The `HashMap` is still keyed by
-username, because that's what customers log in with.
-
-#### Reset old saved data
-
-Older versions used `customers_database.txt` and incompatible records in `loans_database.txt`.
-This version does not migrate those records. Old loans can refer to customers that no longer exist.
-Reset both files before you use this version:
-
-1. Stop the server.
-2. Back up `customers_database.txt`, `customers_database_2.txt`, and `loans_database.txt` if they exist.
-3. Delete `customers_database.txt`, `customers_database_2.txt`, and `loans_database.txt` from the server folder if they exist.
-4. Start the server. Connect a client to create the test customers again.
-
-**This reset removes all saved customers, accounts, transactions, and loans from the running application.**
-Keep the backups if you need the old records. Use these same steps to reset current data.
-Back up both current data files before you switch to another branch or version.
-
-The code is in `CustomerDatabase` (`save()` and `load()`), using Jackson `JsonMapper` and `java.nio.file` atomic moves.
-
-**When something goes wrong:**
-
-- **The file can't be loaded** (invalid JSON, a bad field value, or duplicate account numbers across accounts). The
-  server prints an error and starts with no customers, and saving is switched off. This stops the empty list in memory
-  from overwriting the real file and losing everyone. `REGISTER` replies `FAIL: Customer data could not be loaded...`.
-  Fix or remove the file and restart.
-- **A save fails** (for example, the file is read-only). The new customer is removed again and `REGISTER` replies
-  `FAIL: Your details could not be saved...`. This means a customer is never told they're registered when they'd be lost
-  on the next restart.
-- **Loading is all or nothing.** `load()` only returns the customers once every line has been read and validated
-  successfully, so the bank never runs with half of them.
+Because `newbank.db` is tracked, server activity changes the working copy of that file. Back it up before switching versions
+or restoring the tracked seed database. The test data and demo staff account are intended for local development.
 
 ## Protocol
 
@@ -535,7 +456,7 @@ but leaves out closed accounts; `SHOWACCOUNTDETAILS` lists every account.
 
 ### Staff
 
-Staff are saved in `customers_database_2.txt` like customers, with the role `STAFF`. `REGISTER` always creates customers, so the
+Staff are saved in `newbank.db` like customers, with the role `STAFF`. `REGISTER` always creates customers, so the
 only staff user is the default one:
 
 | Username | Password   |
@@ -632,21 +553,10 @@ SUCCESS: Loan application 1 is Pending
   get `FAIL: Only staff can review loans` for the staff loan commands. `APPLYLOAN` replaces the unused `LOANOPERATIONS`
   placeholder, which used to reply `null`.
 
-**Saved in `loans_database.txt`,** next to `customers_database_2.txt`, one loan per line:
-
-```text
-id,username,amount,currentDebt,interestRate,termMonths,accountNumber,status,loanAccountNumber
-1,alice,500.00,500.00,0.05,12,00000101,PENDING,
-2,alice,500.00,525.00,0.05,12,00000101,APPROVED,00000102
-```
-
-The status is `PENDING`, `APPROVED`, `REPAID` or `REJECTED`. The last field is the Loan account opened on approval, and
-stays empty until then. Lines saved before Loan accounts existed have only 8 fields and still load. The file is
-git-ignored and only created when the first customer applies. It works like the customers file: it's rewritten through a
-temporary file, an application is only reported as saved once the save has worked, and a file that can't be loaded is
-never overwritten. In that case customers can still bank, but `APPLYLOAN` replies
-`FAIL: Loan data could not be loaded...` until the file is fixed or removed. Individual `LoanPayment` records aren't
-saved: each repayment is kept as transactions on the two accounts, and the loan's current debt is saved.
+**Saved in `newbank.db`,** alongside customer and account data. The `loans` table keeps each loan's ID, username, status,
+requested amount, current debt, rate, term, source account number and linked Loan account number. Older `loans_database.txt`
+records are imported when the SQLite loans table is empty. Loan-payment history remains in the account transaction records;
+the loan row stores the current debt and status.
 
 **A Loan account is opened on approval.** `APPROVELOAN` does three things:
 
@@ -654,7 +564,7 @@ saved: each repayment is kept as transactions on the two accounts, and the loan'
    can make the account Active or reject the loan.
 2. Opens a `Loan` account for the customer. Its balance is what they owe: the amount plus 5% a year for the term, from
    `LoanService.amountOwed()`. For example, £500 over 12 months owes £525.00, and over 6 months £512.50. The loan's
-   current debt is set to the same figure. The rate and term stay with the loan in `loans_database.txt`, which links the
+  current debt is set to the same figure. The rate and term stay with the loan in `newbank.db`, which links the
    loan to the account by number, and `SHOWACCOUNTDETAILS` shows them.
 3. Pays the amount borrowed into the chosen account as a transaction, `<amount> | <date> | Loan <LoanId>`.
 
@@ -669,9 +579,9 @@ Savings | 00000101 | Active | 550.0; Loan | 00000102 | Active | 525.0 | 5% a yea
   a loan payout, and `NEWACCOUNT Loan` is refused as before. Money can only go in, as a repayment.
 - **One per loan:** each approved loan gets its own Loan account, with its own number. Like other accounts, Loan
   accounts count towards the 99-account limit.
-- **Both files or neither:** the customers file (the Loan account and the payment) and the loans file (the approval and
+- **Both records or neither:** the customer table (the Loan account and the payment) and the loan table (the approval and
   the link) are both saved before `SUCCESS` is sent. If either save fails, the approval, the Loan account and the
-  payment are all undone, and the customers file is saved again without them.
+  payment are all undone, and the customer table is saved again without them.
 
 **Repaying a loan** completes the cycle. Customers pay into the Loan account:
 
@@ -994,4 +904,4 @@ time. That keeps the data safe without any other locking, at the cost of through
 
 The server's `NewBank` is created the first time `getBank()` is called, through a small `Holder` class. Java creates
 that class only once, so there's no race between client threads. It also means tests that create their own `NewBank`
-never read or write the real `customers_database_2.txt`.
+never read or write the real `newbank.db`.
