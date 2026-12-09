@@ -29,6 +29,12 @@ class CustomerTest {
 	}
 
 	@Test
+	void passwordWithIncorrectDigitsDoesNotMatch() {
+    	Customer c = new Customer(1, "Alice Smith", "Secret12", "alice");
+    	assertFalse(c.checkPassword("Secret13"));
+	}
+
+	@Test
 	void customerWithoutPasswordOnlyMatchesBlank() {
 		// test customers have no password (null in addTestData, "" once loaded from the
 		// file)
