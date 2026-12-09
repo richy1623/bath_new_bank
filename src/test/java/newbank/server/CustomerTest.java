@@ -22,7 +22,7 @@ class CustomerTest {
 
 	@Test
 	void wrongPasswordDoesNotMatch() {
-		Customer c = new Customer(1, "Alice Smith", "Secret1234", "alice");
+		Customer c = new Customer(1, "Alice Smith", "secret12", "alice");
 		assertFalse(c.checkPassword("Secret12"));
 		assertFalse(c.checkPassword(""));
 		assertFalse(c.checkPassword(null));
