@@ -24,13 +24,13 @@ class AccountActivityTest {
 
 	@Test
 	void activityIsIsolatedByAccountAndCustomerAndSurvivesRestart() throws IOException {
-		Customer alice = new Customer(1, "Alice", "pw", "alice");
+		Customer alice = new Customer(1, "Alice", "Password12", "alice");
 		Account savings = new Account("Savings", 12.34);
 		savings.addTransaction(new Transaction(12.34, LocalDate.of(2026, 1, 2), "John"));
 		savings.addTransaction(new Transaction(-1.0, LocalDate.of(2026, 1, 3), "Mary"));
 		alice.addAccount(savings);
 		alice.addAccount(new Account("Cheque", 0));
-		Customer bob = new Customer(2, "Bob", "pw", "bob");
+		Customer bob = new Customer(2, "Bob", "Password12", "bob");
 		Account hidden = new Account("Investment", 99);
 		hidden.addTransaction(new Transaction(99, LocalDate.of(2026, 1, 1), "PRIVATE"));
 		bob.addAccount(hidden);
@@ -42,7 +42,7 @@ class AccountActivityTest {
 		String expected = "12.34 | 2026-01-02 | John; -1.0 | 2026-01-03 | Mary";
 		for (int restart = 0; restart < 2; restart++) {
 			NewBank bank = new NewBank(file());
-			CustomerID id = bank.checkLogInDetails("alice", "pw");
+			CustomerID id = bank.checkLogInDetails("alice", "Password12");
 			assertNotNull(id);
 			assertEquals(expected, bank.processRequest(id, "SHOWACTIVITY Savings"));
 			assertEquals("No transactions", bank.processRequest(id, "SHOWACTIVITY Cheque"));
@@ -91,7 +91,7 @@ class AccountActivityTest {
 
 	@Test
 	void malformedTransactionDateIsRejected() throws IOException {
-		Files.writeString(Path.of(file()), "1,alice,Alice,pw,Savings:1.0#invalid~1.0~John\n");
+		Files.writeString(Path.of(file()), "1,alice,Alice,Password12,Savings:1.0#invalid~1.0~John\n");
 		assertThrows(IOException.class, () -> new CustomerDatabase(file()).load());
 	}
 }
