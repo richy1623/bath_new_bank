@@ -64,10 +64,10 @@ class LoanApplicationTest {
 	// Alice has an Active Savings (00000101) and an InReview Cheque (00000102);
 	// Bob has an Active Savings (00000201)
 	private NewBank bank() throws IOException {
-		Customer aliceCustomer = customer(1, "alice", "pw",
+		Customer aliceCustomer = customer(1, "alice", "PasswOrd1",
 				List.of(account("Savings", 50.0, "00000101", Account.Status.ACTIVE),
 						account("Cheque", 0.0, "00000102", Account.Status.IN_REVIEW)));
-		Customer bobCustomer = customer(2, "bob", "pw",
+		Customer bobCustomer = customer(2, "bob", "PasswOrd1",
 				List.of(account("Savings", 0.0, "00000201", Account.Status.ACTIVE)));
 		return bankWithCustomers(aliceCustomer, bobCustomer);
 	}

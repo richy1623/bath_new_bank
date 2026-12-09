@@ -59,9 +59,9 @@ class AccountStatusTest {
 	// Closed accounts must be empty, so they start with 0.
 	private NewBank bank(Account.Status aliceStatus, Account.Status bobStatus) throws IOException {
 		HashMap<String, Customer> customers = new HashMap<>();
-		customers.put("alice", customer(1, "alice", "pw", List
+		customers.put("alice", customer(1, "alice", "PasswOrd1", List
 				.of(account("Savings", aliceStatus == Account.Status.CLOSED ? 0.0 : 100.0, "00000101", aliceStatus))));
-		customers.put("bob", customer(2, "bob", "pw",
+		customers.put("bob", customer(2, "bob", "PasswOrd1",
 				List.of(account("Savings", bobStatus == Account.Status.CLOSED ? 0.0 : 100.0, "00000201", bobStatus))));
 		new CustomerDatabase(file().toString()).save(customers);
 		return new NewBank(file().toString());
@@ -115,7 +115,7 @@ class AccountStatusTest {
 	@Test
 	void accountsWithoutExplicitStatusDefaultToActiveWhenSerialized() throws IOException {
 		Account defaultAccount = account("Savings", 100.0, "00000101", Account.Status.ACTIVE);
-		Customer aliceCustomer = customer(1, "alice", "pw", List.of(defaultAccount));
+		Customer aliceCustomer = customer(1, "alice", "PasswOrd1", List.of(defaultAccount));
 		String jsonLine = MAPPER.writeValueAsString(aliceCustomer).replace(",\"status\":\"Active\"", "");
 		Files.writeString(file(), jsonLine + System.lineSeparator());
 
@@ -189,8 +189,8 @@ class AccountStatusTest {
 	// ---- opening a type again after closing it ----
 
 	private NewBank bankWithAliceAccounts(Account... aliceAccounts) throws IOException {
-		Customer aliceCustomer = customer(1, "alice", "pw", List.of(aliceAccounts));
-		Customer bobCustomer = customer(2, "bob", "pw",
+		Customer aliceCustomer = customer(1, "alice", "PasswOrd1", List.of(aliceAccounts));
+		Customer bobCustomer = customer(2, "bob", "PasswOrd1",
 				List.of(account("Savings", 100.0, "00000201", Account.Status.ACTIVE)));
 		return bankWithCustomers(aliceCustomer, bobCustomer);
 	}
@@ -282,7 +282,7 @@ class AccountStatusTest {
 		assertEquals("SUCCESS", bank.processRequest(alice, "NEWACCOUNT Savings"));
 		assertEquals("FAIL: You cannot open any more accounts", bank.processRequest(alice, "NEWACCOUNT Cheque"));
 		// the file still loads, so no number was used twice
-		assertNotNull(new NewBank(file().toString()).checkLogInDetails("bob", "pw"));
+		assertNotNull(new NewBank(file().toString()).checkLogInDetails("bob", "PasswOrd1"));
 	}
 
 	@Test

@@ -52,8 +52,8 @@ class EdgeCasesTest {
 	@Test
 	void missingRegistrationDetailsAreRefused() {
 		String reply = "FAIL: Full name, username and password are all required";
-		assertEquals(reply, bank.registerCustomer(null, "carol", "pw"));
-		assertEquals(reply, bank.registerCustomer("Carol", null, "pw"));
+		assertEquals(reply, bank.registerCustomer(null, "carol", "PasswOrd1"));
+		assertEquals(reply, bank.registerCustomer("Carol", null, "PasswOrd1"));
 		assertEquals(reply, bank.registerCustomer("Carol", "carol", null));
 	}
 
@@ -187,7 +187,7 @@ class EdgeCasesTest {
 	@Test
 	void customerNeedsAPasswordAndAUsername() {
 		assertThrows(NullPointerException.class, () -> new Customer(1, "Carol", null, "carol"));
-		assertThrows(NullPointerException.class, () -> new Customer(1, "Carol", "pw", null));
+		assertThrows(NullPointerException.class, () -> new Customer(1, "Carol", "PasswOrd1", null));
 	}
 
 	@Test

@@ -80,9 +80,9 @@ class LoanAccountTest {
 	// Alice has an Active Savings (00000101) with 50 in it; she applies for loan 1
 	// (500 over 12 months into Savings). Bob has an Active Savings (00000201).
 	private NewBank bank() throws IOException {
-		Customer aliceCustomer = customer(1, "alice", "pw",
+		Customer aliceCustomer = customer(1, "alice", "PasswOrd1",
 				List.of(account("Savings", 50.0, "00000101", Account.Status.ACTIVE)));
-		Customer bobCustomer = customer(2, "bob", "pw",
+		Customer bobCustomer = customer(2, "bob", "PasswOrd1",
 				List.of(account("Savings", 0.0, "00000201", Account.Status.ACTIVE)));
 		NewBank bank = bankWithCustomers(aliceCustomer, bobCustomer);
 		assertEquals("SUCCESS: Loan application 1 is Pending", bank.processRequest(alice, "APPLYLOAN 500 12 Savings"));
@@ -118,7 +118,7 @@ class LoanAccountTest {
 	@CsvSource({"500, 12, 525.0", "500, 6, 512.5", "100, 3, 101.25", "1000, 24, 1100.0", "333.33, 7, 343.05"})
 	void amountOwedIsTheAmountPlusFivePercentAYear(String amount, String months, String owed) throws IOException {
 		bankWithCustomers(
-				customer(1, "alice", "pw", List.of(account("Savings", 0.0, "00000101", Account.Status.ACTIVE))));
+				customer(1, "alice", "PasswOrd1", List.of(account("Savings", 0.0, "00000101", Account.Status.ACTIVE))));
 		NewBank bank = restart();
 		bank.processRequest(alice, "APPLYLOAN " + amount + " " + months + " Savings");
 		bank.processRequest(staff, "APPROVELOAN 1");
@@ -177,8 +177,8 @@ class LoanAccountTest {
 	@Test
 	void payoutAccountThatNoLongerExistsStopsTheApproval() throws IOException {
 		// a loan saved for an account Alice doesn't have
-		bankWithCustomers(
-				customer(1, "alice", "pw", List.of(account("Savings", 50.0, "00000101", Account.Status.ACTIVE))));
+		bankWithCustomers(customer(1, "alice", "PasswOrd1",
+				List.of(account("Savings", 50.0, "00000101", Account.Status.ACTIVE))));
 		Files.writeString(loansFile(), "1,alice,500.00,500.00,0.05,12,00000109,PENDING,\n");
 		NewBank bank = restart();
 		assertEquals("FAIL: Loan 1 can't be paid into account 00000109, because it no longer exists. "
@@ -253,8 +253,8 @@ class LoanAccountTest {
 
 	@Test
 	void loansSavedBeforeLoanAccountsStillLoad() throws IOException {
-		bankWithCustomers(
-				customer(1, "alice", "pw", List.of(account("Savings", 50.0, "00000101", Account.Status.ACTIVE))));
+		bankWithCustomers(customer(1, "alice", "PasswOrd1",
+				List.of(account("Savings", 50.0, "00000101", Account.Status.ACTIVE))));
 		Files.writeString(loansFile(), "1,alice,500.00,500.00,0.05,12,00000101,APPROVED\n"
 				+ "2,alice,300.00,300.00,0.05,6,00000101,PENDING\n");
 		NewBank bank = restart();
@@ -268,8 +268,8 @@ class LoanAccountTest {
 			"1,alice,500.00,525.00,0.05,12,00000101,APPROVED,LOAN1",
 			"1,alice,500.00,500.00,0.05,12,00000101,REJECTED,00000102"})
 	void loanAccountOnlyBelongsToAnApprovedLoan(String line) throws IOException {
-		bankWithCustomers(
-				customer(1, "alice", "pw", List.of(account("Savings", 50.0, "00000101", Account.Status.ACTIVE))));
+		bankWithCustomers(customer(1, "alice", "PasswOrd1",
+				List.of(account("Savings", 50.0, "00000101", Account.Status.ACTIVE))));
 		Files.writeString(loansFile(), line + "\n");
 		assertEquals("FAIL: Loan data could not be loaded, so applications cannot be saved right now",
 				restart().processRequest(alice, "APPLYLOAN 100 3 Savings"));

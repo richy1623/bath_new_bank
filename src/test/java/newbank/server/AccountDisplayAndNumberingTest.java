@@ -33,13 +33,13 @@ class AccountDisplayAndNumberingTest {
 	@Test
 	void duplicateSavedNumbersInTheFileAreStillRejected() throws IOException {
 		Path file = dir.resolve("customers.txt");
-		Files.writeString(file, "1,a,A,pw,Savings:5:00000101:ACTIVE;Cheque:0:00000101:ACTIVE\n");
+		Files.writeString(file, "1,a,A,PasswOrd1,Savings:5:00000101:ACTIVE;Cheque:0:00000101:ACTIVE\n");
 		assertThrows(IOException.class, () -> new CustomerDatabase(file.toString()).load());
 	}
 
 	@Test
 	void newAccountsNeverReuseAnExistingNumber() {
-		Customer customer = new Customer(1, "A", "pw", "a");
+		Customer customer = new Customer(1, "A", "PasswOrd1", "a");
 		Account saved = new Account("Savings", 0.0);
 		saved.setAccountNumber("00000101");
 		customer.addAccount(saved);

@@ -81,9 +81,9 @@ class LoanRepaymentTest {
 	// 12 months) is approved, so Savings has 550 and Loan account 00000102 owes
 	// 525. Bob has an Active Savings (00000201) with 100 in it.
 	private NewBank bank() throws IOException {
-		Customer aliceCustomer = customer(1, "alice", "pw",
+		Customer aliceCustomer = customer(1, "alice", "PasswOrd1",
 				List.of(account("Savings", 50.0, "00000101", Account.Status.ACTIVE)));
-		Customer bobCustomer = customer(2, "bob", "pw",
+		Customer bobCustomer = customer(2, "bob", "PasswOrd1",
 				List.of(account("Savings", 100.0, "00000201", Account.Status.ACTIVE)));
 		NewBank bank = bankWithCustomers(aliceCustomer, bobCustomer);
 		bank.processRequest(alice, "APPLYLOAN 500 12 Savings");
@@ -179,7 +179,7 @@ class LoanRepaymentTest {
 	@Test
 	void fullCycleApplyApproveRepay() throws IOException {
 		bankWithCustomers(
-				customer(1, "carol", "pw", List.of(account("Cheque", 0.0, "00000101", Account.Status.ACTIVE))));
+				customer(1, "carol", "PasswOrd1", List.of(account("Cheque", 0.0, "00000101", Account.Status.ACTIVE))));
 		NewBank bank = restart();
 		CustomerID carol = new CustomerID("carol");
 		assertEquals("SUCCESS: Loan application 1 is Pending", bank.processRequest(carol, "APPLYLOAN 100 3 Cheque"));
@@ -282,8 +282,8 @@ class LoanRepaymentTest {
 	@ParameterizedTest
 	@ValueSource(strings = {"1,alice,500.00,10.00,0.05,12,00000101,REPAID,00000102"})
 	void repaidLoanThatStillOwesMeansTheFileIsDamaged(String line) throws IOException {
-		bankWithCustomers(
-				customer(1, "alice", "pw", List.of(account("Savings", 50.0, "00000101", Account.Status.ACTIVE))));
+		bankWithCustomers(customer(1, "alice", "PasswOrd1",
+				List.of(account("Savings", 50.0, "00000101", Account.Status.ACTIVE))));
 		Files.writeString(loansFile(), line + "\n");
 		assertEquals("No loan applications", restart().processRequest(alice, "MYLOANS"));
 	}

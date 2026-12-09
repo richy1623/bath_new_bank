@@ -63,7 +63,7 @@ class NewBankClientHandlerTest {
 
 	@Test
 	void unknownUserCannotLogIn() {
-		assertTrue(session("1", "nobody", "pw").contains("Log In Failed. Please try again."));
+		assertTrue(session("1", "nobody", "PasswOrd1").contains("Log In Failed. Please try again."));
 	}
 
 	@Test

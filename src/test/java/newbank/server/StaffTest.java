@@ -64,10 +64,10 @@ class StaffTest {
 	// Alice has an InReview Savings (00000101) and an empty Active Cheque
 	// (00000102); Bob has an Active Savings (00000201) with 100 in it
 	private NewBank bank() throws IOException {
-		Customer aliceCustomer = customer(1, "alice", "pw", Customer.Role.CUSTOMER,
+		Customer aliceCustomer = customer(1, "alice", "PasswOrd1", Customer.Role.CUSTOMER,
 				List.of(account("Savings", 0.0, "00000101", Account.Status.IN_REVIEW),
 						account("Cheque", 0.0, "00000102", Account.Status.ACTIVE)));
-		Customer bobCustomer = customer(2, "bob", "pw", Customer.Role.CUSTOMER,
+		Customer bobCustomer = customer(2, "bob", "PasswOrd1", Customer.Role.CUSTOMER,
 				List.of(account("Savings", 100.0, "00000201", Account.Status.ACTIVE)));
 		return bankWithCustomers(aliceCustomer, bobCustomer);
 	}
@@ -89,10 +89,10 @@ class StaffTest {
 
 	@Test
 	void olderFileWithoutStaffGetsOneAndKeepsItsCustomers() throws IOException {
-		NewBank bank = bankWithCustomers(customer(7, "alice", "pw", Customer.Role.CUSTOMER,
+		NewBank bank = bankWithCustomers(customer(7, "alice", "PasswOrd1", Customer.Role.CUSTOMER,
 				List.of(account("Savings", 5.0, "00000701", Account.Status.ACTIVE))));
 		assertNotNull(bank.checkLogInDetails("Staff", "staff123"));
-		assertNotNull(bank.checkLogInDetails("alice", "pw"));
+		assertNotNull(bank.checkLogInDetails("alice", "PasswOrd1"));
 		Customer loaded = new CustomerDatabase(file().toString()).load().get("Staff");
 		assertEquals(8, loaded.getId());
 		assertTrue(loaded.isStaff());
@@ -109,7 +109,7 @@ class StaffTest {
 
 	@Test
 	void customerAlreadyCalledStaffIsLeftAlone() throws IOException {
-		bankWithCustomers(customer(1, "Staff", "pw", Customer.Role.CUSTOMER, List.of()));
+		bankWithCustomers(customer(1, "Staff", "PasswOrd1", Customer.Role.CUSTOMER, List.of()));
 		NewBank bank = new NewBank(file().toString());
 		assertNull(bank.checkLogInDetails("Staff", "staff123"));
 		assertFalse(new CustomerDatabase(file().toString()).load().get("Staff").isStaff());
@@ -126,7 +126,7 @@ class StaffTest {
 
 	@Test
 	void entriesWithoutExplicitRoleDefaultToCustomerWhenSerialized() throws IOException {
-		Customer aliceCustomer = customer(1, "alice", "pw", Customer.Role.CUSTOMER,
+		Customer aliceCustomer = customer(1, "alice", "PasswOrd1", Customer.Role.CUSTOMER,
 				List.of(account("Savings", 1.0, "00000101", Account.Status.ACTIVE)));
 		String jsonLine = MAPPER.writeValueAsString(aliceCustomer).replace(",\"role\":\"CUSTOMER\"", "");
 		Files.writeString(file(), jsonLine + System.lineSeparator());
@@ -136,7 +136,7 @@ class StaffTest {
 
 	@Test
 	void unknownRoleMeansTheFileIsDamaged() throws IOException {
-		Customer aliceCustomer = customer(1, "alice", "pw", Customer.Role.CUSTOMER, List.of());
+		Customer aliceCustomer = customer(1, "alice", "PasswOrd1", Customer.Role.CUSTOMER, List.of());
 		String jsonLine = MAPPER.writeValueAsString(aliceCustomer).replace("\"CUSTOMER\"", "\"ADMIN\"");
 		Files.writeString(file(), jsonLine + System.lineSeparator());
 
@@ -262,7 +262,7 @@ class StaffTest {
 	@Test
 	void customerLoginKeepsTheUsualPrompt() throws IOException {
 		NewBank bank = bank();
-		CustomerID id = bank.checkLogInDetails("alice", "pw");
+		CustomerID id = bank.checkLogInDetails("alice", "PasswOrd1");
 		assertEquals("Log In Successful. What do you want to do?", bank.loginMessage(id));
 	}
 
@@ -270,13 +270,13 @@ class StaffTest {
 	void staffLoginFollowsTheRoleInTheFileNotTheUsername() throws IOException {
 		// a staff user with another name gets the menu; a customer called "staff"
 		// doesn't
-		bankWithCustomers(customer(1, "manager", "pw", Customer.Role.STAFF, List.of()),
-				customer(2, "staff", "pw", Customer.Role.CUSTOMER, List.of()));
+		bankWithCustomers(customer(1, "manager", "PasswOrd1", Customer.Role.STAFF, List.of()),
+				customer(2, "staff", "PasswOrd1", Customer.Role.CUSTOMER, List.of()));
 		NewBank bank = new NewBank(file().toString());
 		assertEquals("Log In Successful. " + NewBank.STAFF_MENU,
-				bank.loginMessage(bank.checkLogInDetails("manager", "pw")));
+				bank.loginMessage(bank.checkLogInDetails("manager", "PasswOrd1")));
 		assertEquals("Log In Successful. What do you want to do?",
-				bank.loginMessage(bank.checkLogInDetails("staff", "pw")));
+				bank.loginMessage(bank.checkLogInDetails("staff", "PasswOrd1")));
 	}
 
 	@Test

@@ -42,7 +42,7 @@ class StaffCustomerLookupTest {
 	}
 
 	private Customer customer(int id, String fullName, String username, List<Account> accounts) {
-		Customer customer = new Customer(id, fullName, "pw", username);
+		Customer customer = new Customer(id, fullName, "PasswOrd1", username);
 		for (Account account : accounts) {
 			customer.addLoadedAccount(account);
 		}

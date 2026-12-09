@@ -64,10 +64,10 @@ class ApproveAccountsTest {
 	// Bob has an InReview Investment (00000201) and an Active Savings (00000202)
 	// with 100 in it
 	private NewBank bank() throws IOException {
-		Customer aliceCustomer = customer(1, "alice", "pw",
+		Customer aliceCustomer = customer(1, "alice", "PasswOrd1",
 				List.of(account("Savings", 0.0, "00000101", Account.Status.IN_REVIEW),
 						account("Cheque", 0.0, "00000102", Account.Status.ACTIVE)));
-		Customer bobCustomer = customer(2, "bob", "pw",
+		Customer bobCustomer = customer(2, "bob", "PasswOrd2",
 				List.of(account("Investment", 0.0, "00000201", Account.Status.IN_REVIEW),
 						account("Savings", 100.0, "00000202", Account.Status.ACTIVE)));
 		return bankWithCustomers(aliceCustomer, bobCustomer);
@@ -135,7 +135,7 @@ class ApproveAccountsTest {
 		assertEquals("Savings | 00000202 | Active | 100.0", details(bank, bob));
 		assertFalse(Files.readString(file()).contains("00000201"));
 		NewBank restarted = new NewBank(file().toString());
-		assertNotNull(restarted.checkLogInDetails("bob", "pw"));
+		assertNotNull(restarted.checkLogInDetails("bob", "PasswOrd2"));
 		assertEquals("Savings | 00000202 | Active | 100.0", details(restarted, bob));
 	}
 
@@ -149,19 +149,19 @@ class ApproveAccountsTest {
 
 	@Test
 	void rejectingACustomersOnlyAccountLeavesNoAccounts() throws IOException {
-		bankWithCustomers(
-				customer(1, "carol", "pw", List.of(account("Savings", 0.0, "00000101", Account.Status.IN_REVIEW))));
+		bankWithCustomers(customer(1, "carol", "PasswOrd1",
+				List.of(account("Savings", 0.0, "00000101", Account.Status.IN_REVIEW))));
 		NewBank bank = new NewBank(file().toString());
 		assertEquals("SUCCESS", bank.processRequest(staff, "REJECT 00000101"));
 		CustomerID carol = new CustomerID("carol");
 		assertEquals("No accounts", bank.processRequest(carol, "SHOWMYACCOUNTS"));
-		assertNotNull(new NewBank(file().toString()).checkLogInDetails("carol", "pw"));
+		assertNotNull(new NewBank(file().toString()).checkLogInDetails("carol", "PasswOrd1"));
 	}
 
 	@Test
 	void accountWithMoneyWithoutExplicitStatusDefaultsToActiveWhenSerialized() throws IOException {
 		Account defaultAccount = account("Savings", 250.0, "00000101", Account.Status.ACTIVE);
-		Customer carolCustomer = customer(1, "carol", "pw", List.of(defaultAccount));
+		Customer carolCustomer = customer(1, "carol", "PasswOrd1", List.of(defaultAccount));
 		String jsonLine = MAPPER.writeValueAsString(carolCustomer).replace(",\"status\":\"Active\"", "");
 		Files.writeString(file(), jsonLine + System.lineSeparator());
 
