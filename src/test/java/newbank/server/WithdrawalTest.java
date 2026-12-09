@@ -29,12 +29,12 @@ class WithdrawalTest {
 	}
 
 	private NewBank bank(Account.Status savingsStatus) throws Exception {
-		Customer a = new Customer(1, "Alice", "pw", "alice");
+		Customer a = new Customer(1, "Alice", "PasswOrd1", "alice");
 		Account savings = new Account("Savings", savingsStatus == Account.Status.CLOSED ? 0.0 : 100.3);
 		savings.setStatus(savingsStatus);
 		a.addAccount(savings);
 		a.addAccount(new Account("Cheque", 40.0));
-		Customer b = new Customer(2, "Bob", "pw", "bob");
+		Customer b = new Customer(2, "Bob", "PasswOrd1", "bob");
 		b.addAccount(new Account("Savings", 25.0));
 		HashMap<String, Customer> map = new HashMap<>();
 		map.put("alice", a);
@@ -56,7 +56,7 @@ class WithdrawalTest {
 	@Test
 	void successfulWithdrawalDecreasesBalanceRecordsHistoryAndPersistsAcrossRestart() throws Exception {
 		NewBank bank = bank();
-		assertNotNull(bank.checkLogInDetails("alice", "pw"));
+		assertNotNull(bank.checkLogInDetails("alice", "PasswOrd1"));
 		assertEquals("Savings: 100.3, Cheque: 40.0", bank.processRequest(alice, "SHOWMYACCOUNTS"));
 		assertEquals("SUCCESS: New balance is 60.05", bank.processRequest(alice, "WITHDRAW Savings 40.25"));
 		assertEquals("Savings: 60.05, Cheque: 40.0", bank.processRequest(alice, "SHOWMYACCOUNTS"));

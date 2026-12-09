@@ -69,9 +69,9 @@ class StaffLoanReviewTest {
 	// Alice applied for loans 1 and 3 into Savings (00000101); Bob applied for
 	// loan 2 into Savings (00000201)
 	private NewBank bank() throws IOException {
-		Customer aliceCustomer = customer(1, "alice", "pw",
+		Customer aliceCustomer = customer(1, "alice", "PasswOrd1",
 				List.of(account("Savings", 50.0, "00000101", Account.Status.ACTIVE)));
-		Customer bobCustomer = customer(2, "bob", "pw",
+		Customer bobCustomer = customer(2, "bob", "PasswOrd1",
 				List.of(account("Savings", 0.0, "00000201", Account.Status.ACTIVE)));
 		NewBank bank = bankWithCustomers(aliceCustomer, bobCustomer);
 		bank.processRequest(alice, "APPLYLOAN 500 12 Savings");

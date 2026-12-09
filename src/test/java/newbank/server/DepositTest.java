@@ -29,12 +29,12 @@ class DepositTest {
 	}
 
 	private NewBank bank(Account.Status savingsStatus) throws Exception {
-		Customer a = new Customer(1, "Alice", "pw", "alice");
+		Customer a = new Customer(1, "Alice", "PasswOrd1", "alice");
 		Account savings = new Account("Savings", savingsStatus == Account.Status.CLOSED ? 0.0 : 100.3);
 		savings.setStatus(savingsStatus);
 		a.addAccount(savings);
 		a.addAccount(new Account("Cheque", 0));
-		Customer b = new Customer(2, "Bob", "pw", "bob");
+		Customer b = new Customer(2, "Bob", "PasswOrd1", "bob");
 		b.addAccount(new Account("Savings", 25.0));
 		HashMap<String, Customer> map = new HashMap<>();
 		map.put("alice", a);
@@ -56,7 +56,7 @@ class DepositTest {
 	@Test
 	void successfulDepositUpdatesBalanceHistoryAndPersistsAcrossRestart() throws Exception {
 		NewBank bank = bank();
-		assertNotNull(bank.checkLogInDetails("alice", "pw"));
+		assertNotNull(bank.checkLogInDetails("alice", "PasswOrd1"));
 		assertEquals("SUCCESS: New balance is 150.55", bank.processRequest(alice, "DEPOSIT Savings 50.25"));
 		assertEquals("Savings: 150.55, Cheque: 0.0", bank.processRequest(alice, "SHOWMYACCOUNTS"));
 		assertEquals("Savings: 25.0", bank.processRequest(bob, "SHOWMYACCOUNTS"));

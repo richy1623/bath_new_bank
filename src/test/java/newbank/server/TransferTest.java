@@ -26,11 +26,11 @@ class TransferTest {
 	}
 
 	private NewBank bank() throws Exception {
-		Customer a = new Customer(1, "Alice", "pw", "alice");
+		Customer a = new Customer(1, "Alice", "PasswOrd1", "alice");
 		Account savings = new Account("Savings", 100.3);
 		a.addAccount(savings);
 		a.addAccount(new Account("Cheque", 0));
-		Customer b = new Customer(2, "Bob", "pw", "bob");
+		Customer b = new Customer(2, "Bob", "PasswOrd1", "bob");
 		Account receiving = new Account("Savings", 0.1);
 		b.addAccount(receiving);
 		HashMap<String, Customer> map = new HashMap<>();
@@ -48,7 +48,7 @@ class TransferTest {
 	@Test
 	void successfulTransferPersistsBothBalancesAndHistories() throws Exception {
 		NewBank bank = bank();
-		assertNotNull(bank.checkLogInDetails("alice", "pw"));
+		assertNotNull(bank.checkLogInDetails("alice", "PasswOrd1"));
 		assertEquals("SUCCESS", bank.processRequest(alice, "TRANSFER Savings 00000201 0.20"));
 		assertEquals("Savings: 100.1, Cheque: 0.0", bank.processRequest(alice, "SHOWMYACCOUNTS"));
 		assertEquals("Savings: 0.3", bank.processRequest(bob, "SHOWMYACCOUNTS"));

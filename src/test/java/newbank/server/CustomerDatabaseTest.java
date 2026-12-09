@@ -43,7 +43,7 @@ class CustomerDatabaseTest {
 		bhagy.addAccount(new Account("Main", 1000.0));
 		bhagy.addAccount(new Account("Savings", 50.5));
 		customers.put("Bhagy", bhagy);
-		customers.put("asmith", new Customer(4, "Alice Smith", "my secret", "asmith"));
+		customers.put("asmith", new Customer(4, "Alice Smith", "My Secret1", "asmith"));
 
 		CustomerDatabase db = new CustomerDatabase(file("customers.txt"));
 		db.save(customers);
@@ -53,7 +53,7 @@ class CustomerDatabaseTest {
 		Customer alice = loaded.get("asmith");
 		assertEquals(4, alice.getId());
 		assertEquals("Alice Smith", alice.getFullName());
-		assertTrue(alice.checkPassword("my secret"));
+		assertTrue(alice.checkPassword("My Secret1"));
 		assertTrue(alice.getAccounts().isEmpty());
 
 		Customer loadedBhagy = loaded.get("Bhagy");
@@ -89,7 +89,7 @@ class CustomerDatabaseTest {
 		Path target = tempDir.resolve("customers.txt");
 		CustomerDatabase db = new CustomerDatabase(target.toString());
 		HashMap<String, Customer> customers = new HashMap<>();
-		customers.put("alice", new Customer(1, "Alice", "secret", "alice"));
+		customers.put("alice", new Customer(1, "Alice", "Secret12", "alice"));
 		db.save(customers);
 		String saved = Files.readString(target);
 		Files.writeString(target, saved, StandardOpenOption.APPEND);
@@ -103,7 +103,7 @@ class CustomerDatabaseTest {
 		BigDecimal amount = new BigDecimal("9007199254740992.13");
 		Account account = new Account("Main", balance);
 		account.addTransaction(new Transaction(amount, LocalDate.of(2026, 11, 17), "Opening"));
-		Customer customer = new Customer(1, "Alice", "secret", "alice");
+		Customer customer = new Customer(1, "Alice", "Secret12", "alice");
 		customer.addAccount(account);
 		HashMap<String, Customer> customers = new HashMap<>();
 		customers.put("alice", customer);
@@ -145,10 +145,10 @@ class CustomerDatabaseTest {
 		Path target = tempDir.resolve("customers.txt");
 		CustomerDatabase db = new CustomerDatabase(target.toString());
 		HashMap<String, Customer> customers = new HashMap<>();
-		customers.put("alice", new Customer(1, "Alice", "secret", "alice"));
+		customers.put("alice", new Customer(1, "Alice", "Secret12", "alice"));
 		db.save(customers);
 		byte[] original = Files.readAllBytes(target);
-		customers.put("alice", new Customer(1, "Alice", "secret", "alice") {
+		customers.put("alice", new Customer(1, "Alice", "Secret12", "alice") {
 			@Override
 			public String getFullName() {
 				throw new IllegalStateException("Cannot serialize full name");
