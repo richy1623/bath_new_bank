@@ -30,8 +30,8 @@ class CustomerTest {
 
 	@Test
 	void passwordWithIncorrectDigitsDoesNotMatch() {
-    	Customer c = new Customer(1, "Alice Smith", "Secret12", "alice");
-    	assertFalse(c.checkPassword("Secret13"));
+		Customer c = new Customer(1, "Alice Smith", "Secret12", "alice");
+		assertFalse(c.checkPassword("Secret13"));
 	}
 
 	@Test
